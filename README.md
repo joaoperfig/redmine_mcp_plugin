@@ -163,6 +163,7 @@ tokens that already hold `add_issues`.
 | Wiki pages | `list_wiki_pages`, `get_wiki_page` | `view_wiki_pages` |
 | Metadata | `list_enumerations` | None |
 | Time entries | `list_time_entry_activities`, `list_time_entry_fields` | None; project-scoped results follow project visibility |
+| List time entries | `list_time_entries` (by project, issue, or both) | `view_time_entries` on the target project, resolved from the issue when only `issue_id` is given; results also follow the role's time-entry visibility |
 | Users | `list_users` | Filtered by Redmine principal visibility |
 | Issue custom fields | `list_issue_custom_fields` | `view_issues`, plus `add_issues` on the project |
 | Create an issue | `create_issue` (optional `custom_fields`, by id or name; see `list_issue_custom_fields`) | `add_issues`; read-only mode must be disabled |
@@ -176,10 +177,17 @@ those values to `log_time` as `custom_fields`, keyed by field id or name. When
 `list_time_entry_fields` is given only a project, its `required_fields` omits
 `issue_id` unless Redmine itself makes that field mandatory for every time entry.
 
+`list_time_entries` lists time entries for one visible project or issue. Pass
+`project`, `issue_id`, or both; when only `issue_id` is given, its project is
+resolved from the issue. Optional `user_id` and spent-on date filters narrow the
+results. Results follow Redmine's role-level time-entry visibility, and issue
+id/subject are omitted when the caller cannot read the issue.
+
 Tool arguments are validated against their declared schemas. The paginated
-tools (`list_projects`, `search_issues`, `list_wiki_pages`, and `list_users`)
-support `limit` and `offset`, report pagination metadata, and cap each page at
-the configured maximum (100 by default, with an absolute maximum of 1000).
+tools (`list_projects`, `search_issues`, `list_wiki_pages`, `list_users`, and
+`list_time_entries`) support `limit` and `offset`, report pagination metadata,
+and cap each page at the configured maximum (100 by default, with an absolute
+maximum of 1000).
 
 ## Prompts
 

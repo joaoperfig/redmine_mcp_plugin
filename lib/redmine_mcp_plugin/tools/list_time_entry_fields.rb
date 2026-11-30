@@ -35,7 +35,7 @@ module RedmineMcpPlugin
         {
           project_identifier: project.identifier,
           issue_id: issue&.id,
-          required_fields: required_fields(issue),
+          required_fields: required_fields(entry),
           custom_fields: fields.map { |field| field_payload(field, entry) },
           required_custom_fields: fields.select(&:is_required?).map { |field| field_ref(field) }
         }
@@ -67,15 +67,17 @@ module RedmineMcpPlugin
         issue
       end
 
-      # These are the arguments log_time requires from the caller: its own
-      # required fields plus Redmine's configurable required time-log fields.
-      # issue_id is required only in an issue context, or when Redmine itself
-      # makes it mandatory for every time entry. spent_on and activity_id are
-      # omitted because the tool supplies defaults.
-      def required_fields(issue)
+      # Standard log_time arguments for the entry being previewed. Redmine's
+      # configurable required fields apply equally to project-level entries, so
+      # they are always merged in. issue_id is added only when this entry is
+      # attached to an issue, or when Redmine makes it mandatory for every time
+      # entry. Required custom fields are reported separately in
+      # required_custom_fields; spent_on and activity_id are omitted because the
+      # tool supplies defaults.
+      def required_fields(entry)
         configured = Array(Setting.timelog_required_fields).map(&:to_s)
         fields = %w[hours]
-        fields << 'issue_id' if issue || configured.include?('issue_id')
+        fields << 'issue_id' if entry.issue_id.present? || configured.include?('issue_id')
         (fields + configured).uniq
       end
 

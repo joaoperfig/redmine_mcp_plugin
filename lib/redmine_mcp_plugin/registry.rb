@@ -17,6 +17,7 @@ module RedmineMcpPlugin
           Tools::ListEnumerations,
           Tools::ListTimeEntryActivities,
           Tools::ListTimeEntryFields,
+          Tools::ListTimeEntries,
           Tools::ListStatuses,
           Tools::ListVersions,
           Tools::ListUsers,
