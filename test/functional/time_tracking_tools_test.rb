@@ -525,13 +525,15 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
   # --- list_time_entries ----------------------------------------------------
 
   def test_list_time_entries_lists_a_projects_entries
-    result = call_as(User.find(2), 'list_time_entries', 'project' => 'ecookbook')[:result]
+    result = call_as(User.find(2), 'list_time_entries', 'project' => 'ecookbook',
+                     'include_subprojects' => false)[:result]
 
     assert_not result[:isError], result[:content]&.first&.dig(:text)
     payload = result[:structuredContent]
 
     assert_equal 3, payload[:total_count]
     assert_equal 3, payload[:returned]
+    assert_in_delta 155.25, payload[:total_hours], 0.001
     assert_equal [3, 1, 2], payload[:time_entries].map { |entry| entry[:id] },
                  'newest spent_on first, then id descending'
 
@@ -542,8 +544,36 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
     assert_equal 'Design', first[:activity][:name]
   end
 
+  def test_list_time_entries_includes_subprojects_by_default
+    result = call_as(User.find(3), 'list_time_entries', 'project' => 'ecookbook')[:result]
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    payload = result[:structuredContent]
+
+    assert_equal 4, payload[:total_count]
+    assert_in_delta 162.9, payload[:total_hours], 0.001
+    assert_equal [4, 3, 1, 2], payload[:time_entries].map { |entry| entry[:id] }
+
+    subproject_entry = payload[:time_entries].find { |entry| entry[:id] == 4 }
+    assert_equal 'subproject1', subproject_entry[:project][:identifier]
+    assert_nil subproject_entry[:issue]
+  end
+
+  def test_list_time_entries_can_exclude_subprojects
+    result = call_as(User.find(3), 'list_time_entries', 'project' => 'ecookbook',
+                     'include_subprojects' => false)[:result]
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    payload = result[:structuredContent]
+
+    assert_equal 3, payload[:total_count]
+    assert_in_delta 155.25, payload[:total_hours], 0.001
+    assert_equal [3, 1, 2], payload[:time_entries].map { |entry| entry[:id] }
+  end
+
   def test_list_time_entries_resolves_a_project_by_numeric_id
-    result = call_as(User.find(2), 'list_time_entries', 'project' => 1, 'limit' => 1)[:result]
+    result = call_as(User.find(2), 'list_time_entries', 'project' => 1,
+                     'include_subprojects' => false, 'limit' => 1)[:result]
 
     assert_not result[:isError], result[:content]&.first&.dig(:text)
     assert_equal 3, result[:structuredContent][:total_count]
@@ -554,12 +584,14 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
     result = call_as(User.find(1), 'list_time_entries', 'project' => 'subproject1')[:result]
 
     assert_not result[:isError], result[:content]&.first&.dig(:text)
-    row = result[:structuredContent][:time_entries].find { |entry| entry[:id] == 4 }
+    payload = result[:structuredContent]
+    row = payload[:time_entries].find { |entry| entry[:id] == 4 }
 
     assert_not_nil row
     assert_nil row[:issue]
     assert_equal 'subproject1', row[:project][:identifier]
     assert_equal 7.65, row[:hours]
+    assert_in_delta 7.65, payload[:total_hours], 0.001
   end
 
   def test_list_time_entries_filters_by_issue
@@ -567,7 +599,10 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
                      'issue_id' => 1)[:result]
 
     assert_not result[:isError], result[:content]&.first&.dig(:text)
-    assert_equal [1, 2], result[:structuredContent][:time_entries].map { |entry| entry[:id] }.sort
+    payload = result[:structuredContent]
+
+    assert_equal [1, 2], payload[:time_entries].map { |entry| entry[:id] }.sort
+    assert_in_delta 154.25, payload[:total_hours], 0.001
   end
 
   def test_list_time_entries_lists_an_issues_entries_without_a_project
@@ -580,29 +615,76 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
     assert_equal [1, 2], payload[:time_entries].map { |entry| entry[:id] }.sort
     assert_equal 'ecookbook', payload[:time_entries].first[:project][:identifier]
     assert_equal 1, payload[:time_entries].first[:issue][:id]
+    assert_in_delta 154.25, payload[:total_hours], 0.001
   end
 
-  def test_list_time_entries_requires_project_or_issue_id
-    result = call_as(User.find(2), 'list_time_entries')[:result]
+  def test_list_time_entries_lists_all_visible_entries_without_context
+    result = call_as(User.find(3), 'list_time_entries')[:result]
 
-    assert result[:isError]
-    assert_match(/Provide project or issue_id/, result[:content].first[:text])
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    payload = result[:structuredContent]
+
+    assert_equal 4, payload[:total_count]
+    assert_equal [4, 3, 1, 2], payload[:time_entries].map { |entry| entry[:id] }
+    assert_in_delta 162.9, payload[:total_hours], 0.001
+  end
+
+  def test_list_time_entries_global_scope_excludes_projects_without_time_tracking
+    result = call_as(User.find(1), 'list_time_entries')[:result]
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    ids = result[:structuredContent][:time_entries].map { |entry| entry[:id] }
+
+    assert_equal [4, 3, 1, 2], ids
+    assert_not_includes ids, 5, 'time entries in a project without time tracking stay hidden'
+  end
+
+  def test_list_time_entries_filters_global_results_by_user_and_date
+    result = call_as(User.find(3), 'list_time_entries', 'user_id' => 1,
+                     'spent_on_from' => '2007-04-01',
+                     'spent_on_to' => '2007-04-30')[:result]
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    payload = result[:structuredContent]
+
+    assert_equal 2, payload[:total_count]
+    assert_equal [4, 3], payload[:time_entries].map { |entry| entry[:id] }
+    assert_in_delta 8.65, payload[:total_hours], 0.001
   end
 
   def test_list_time_entries_filters_by_user
     result = call_as(User.find(2), 'list_time_entries', 'project' => 'ecookbook',
-                     'user_id' => 1)[:result]
+                     'include_subprojects' => false, 'user_id' => 1)[:result]
 
     assert_not result[:isError], result[:content]&.first&.dig(:text)
-    assert_equal [2, 3], result[:structuredContent][:time_entries].map { |entry| entry[:id] }.sort
+    payload = result[:structuredContent]
+
+    assert_equal [2, 3], payload[:time_entries].map { |entry| entry[:id] }.sort
+    assert_in_delta 151.0, payload[:total_hours], 0.001
+  end
+
+  def test_list_time_entries_filters_by_activity
+    result = call_as(User.find(3), 'list_time_entries', 'project' => 'ecookbook',
+                     'activity_id' => 10)[:result]
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    payload = result[:structuredContent]
+
+    assert_equal 1, payload[:total_count]
+    assert_equal [4], payload[:time_entries].map { |entry| entry[:id] }
+    assert_in_delta 7.65, payload[:total_hours], 0.001
   end
 
   def test_list_time_entries_filters_by_spent_on_range
     result = call_as(User.find(2), 'list_time_entries', 'project' => 'ecookbook',
+                     'include_subprojects' => false,
                      'spent_on_from' => '2007-03-01', 'spent_on_to' => '2007-03-31')[:result]
 
     assert_not result[:isError], result[:content]&.first&.dig(:text)
-    assert_equal [1, 2], result[:structuredContent][:time_entries].map { |entry| entry[:id] }.sort
+    payload = result[:structuredContent]
+
+    assert_equal [1, 2], payload[:time_entries].map { |entry| entry[:id] }.sort
+    assert_in_delta 154.25, payload[:total_hours], 0.001
   end
 
   def test_list_time_entries_rejects_an_invalid_spent_on_date
@@ -615,7 +697,7 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
 
   def test_list_time_entries_paginates
     result = call_as(User.find(2), 'list_time_entries', 'project' => 'ecookbook',
-                     'limit' => 1, 'offset' => 1)[:result]
+                     'include_subprojects' => false, 'limit' => 1, 'offset' => 1)[:result]
 
     assert_not result[:isError], result[:content]&.first&.dig(:text)
     payload = result[:structuredContent]
@@ -624,15 +706,36 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
     assert_equal 1, payload[:returned]
     assert_equal 1, payload[:offset]
     assert payload[:has_more]
+    assert_in_delta 155.25, payload[:total_hours], 0.001
     assert_equal [1], payload[:time_entries].map { |entry| entry[:id] }
   end
 
-  def test_list_time_entries_rejects_an_issue_outside_the_project
+  def test_list_time_entries_rejects_an_issue_outside_the_project_tree
     result = call_as(User.find(1), 'list_time_entries', 'project' => 'ecookbook',
-                     'issue_id' => 5)[:result]
+                     'issue_id' => 4)[:result]
 
     assert result[:isError]
     assert_match(/is not in project/, result[:content].first[:text])
+  end
+
+  def test_list_time_entries_accepts_an_issue_in_a_subproject
+    entry = TimeEntry.create!(project: Project.find(3), issue: Issue.find(5),
+                              user: User.find(1), author: User.find(1),
+                              activity: TimeEntryActivity.find(10), hours: 2.5,
+                              spent_on: Date.new(2026, 1, 2))
+
+    result = call_as(User.find(1), 'list_time_entries', 'project' => 'ecookbook',
+                     'issue_id' => 5)[:result]
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    payload = result[:structuredContent]
+    assert_equal [entry.id], payload[:time_entries].map { |row| row[:id] }
+    assert_in_delta 2.5, payload[:total_hours], 0.001
+
+    rejected = call_as(User.find(1), 'list_time_entries', 'project' => 'ecookbook',
+                       'issue_id' => 5, 'include_subprojects' => false)[:result]
+    assert rejected[:isError]
+    assert_match(/is not in project/, rejected[:content].first[:text])
   end
 
   def test_list_time_entries_refuses_an_invisible_project
@@ -666,10 +769,14 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
   def test_list_time_entries_honors_role_time_entry_visibility
     Role.find(1).update!(time_entries_visibility: 'own')
 
-    result = call_as(User.find(2), 'list_time_entries', 'project' => 'ecookbook')[:result]
+    result = call_as(User.find(2), 'list_time_entries', 'project' => 'ecookbook',
+                     'include_subprojects' => false)[:result]
 
     assert_not result[:isError], result[:content]&.first&.dig(:text)
-    assert_equal [1], result[:structuredContent][:time_entries].map { |entry| entry[:id] }
+    payload = result[:structuredContent]
+
+    assert_equal [1], payload[:time_entries].map { |entry| entry[:id] }
+    assert_in_delta 4.25, payload[:total_hours], 0.001
   end
 
   def test_list_time_entries_honors_role_time_entry_visibility_for_an_issue
@@ -678,7 +785,24 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
     result = call_as(User.find(2), 'list_time_entries', 'issue_id' => 1)[:result]
 
     assert_not result[:isError], result[:content]&.first&.dig(:text)
-    assert_equal [1], result[:structuredContent][:time_entries].map { |entry| entry[:id] }
+    payload = result[:structuredContent]
+
+    assert_equal [1], payload[:time_entries].map { |entry| entry[:id] }
+    assert_in_delta 4.25, payload[:total_hours], 0.001
+  end
+
+  def test_list_time_entries_global_scope_respects_role_time_entry_visibility
+    Role.find(1).update!(time_entries_visibility: 'own')
+
+    result = call_as(User.find(2), 'list_time_entries')[:result]
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    payload = result[:structuredContent]
+
+    # Manager/own limits project 1 to jsmith's entry. The public subproject is
+    # governed by the Non member/all role, so its entry remains visible.
+    assert_equal [4, 1], payload[:time_entries].map { |entry| entry[:id] }
+    assert_in_delta 11.9, payload[:total_hours], 0.001
   end
 
   # dlopper (3) has view_time_entries through the Developer role on project 1,

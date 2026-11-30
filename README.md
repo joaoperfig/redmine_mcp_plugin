@@ -163,7 +163,7 @@ tokens that already hold `add_issues`.
 | Wiki pages | `list_wiki_pages`, `get_wiki_page` | `view_wiki_pages` |
 | Metadata | `list_enumerations` | None |
 | Time entries | `list_time_entry_activities`, `list_time_entry_fields` | None; project-scoped results follow project visibility |
-| List time entries | `list_time_entries` (by project, issue, or both) | `view_time_entries` on the target project, resolved from the issue when only `issue_id` is given; results also follow the role's time-entry visibility |
+| List time entries | `list_time_entries` (all visible projects, one project tree, or one issue) | `view_time_entries`; project and issue contexts also require it on the named project; results follow project and role time-entry visibility |
 | Users | `list_users` | Filtered by Redmine principal visibility |
 | Issue custom fields | `list_issue_custom_fields` | `view_issues`, plus `add_issues` on the project |
 | Create an issue | `create_issue` (optional `custom_fields`, by id or name; see `list_issue_custom_fields`) | `add_issues`; read-only mode must be disabled |
@@ -177,11 +177,17 @@ those values to `log_time` as `custom_fields`, keyed by field id or name. When
 `list_time_entry_fields` is given only a project, its `required_fields` omits
 `issue_id` unless Redmine itself makes that field mandatory for every time entry.
 
-`list_time_entries` lists time entries for one visible project or issue. Pass
-`project`, `issue_id`, or both; when only `issue_id` is given, its project is
-resolved from the issue. Optional `user_id` and spent-on date filters narrow the
-results. Results follow Redmine's role-level time-entry visibility, and issue
-id/subject are omitted when the caller cannot read the issue.
+`list_time_entries` lists visible time entries across all projects, or narrows
+to one project tree or issue. Omit `project` and `issue_id` for a global query;
+pass `project` to include its subprojects by default (`include_subprojects: false`
+for the exact project), or `issue_id` for one issue. Optional `user_id`,
+`activity_id`, and spent-on date filters narrow the results. `total_hours` is
+summed over the full filtered set, not just the returned page. Results follow
+Redmine's role-level time-entry visibility, and issue id/subject are omitted when
+the caller cannot read the issue. For a question such as hours spent by one
+person last week, resolve them with `list_users(name: "Sam")`, then call
+`list_time_entries` with the returned `user_id` and the spent-on dates, omitting
+`project` and `issue_id`.
 
 Tool arguments are validated against their declared schemas. The paginated
 tools (`list_projects`, `search_issues`, `list_wiki_pages`, `list_users`, and
