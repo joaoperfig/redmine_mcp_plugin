@@ -195,6 +195,28 @@ tools (`list_projects`, `search_issues`, `list_wiki_pages`, `list_users`, and
 and cap each page at the configured maximum (100 by default, with an absolute
 maximum of 1000).
 
+### Tools from other plugins
+
+Another Redmine plugin can expose its own tools on this endpoint instead of
+running a second MCP server. Each tool is a subclass of
+`RedmineMcpPlugin::Tools::Base`, so it passes through the same discovery,
+read-only, permission, and OAuth scope checks as the built-in tools. Register the
+classes from that plugin's `init.rb`:
+
+```ruby
+if Redmine::Plugin.installed?(:redmine_mcp_plugin)
+  RedmineMcpPlugin::Registry.register(MyPlugin::Tools::DoSomething, plugin: :my_plugin)
+end
+```
+
+Registration fails at boot when a class does not inherit `Tools::Base`, reuses a
+built-in tool name, or declares a permission this plugin has no OAuth scope tier
+for (or one in the wrong tier for a read or write tool). Registering the same
+tool name again replaces the earlier class. The settings page's Tools tab shows
+which plugin registered each external tool. A write tool's permission is offered
+as a sign-in scope like the built-in ones and is requested only once an
+administrator ticks it.
+
 ## Prompts
 
 The server also exposes user-invoked prompts through `prompts/list` and

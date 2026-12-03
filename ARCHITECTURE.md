@@ -136,7 +136,10 @@ The symbols in the sequence are implemented as follows:
    `MCP-Protocol-Version` header. The SDK negotiates `initialize` requests and
    modern per-request envelopes. Supported transport revisions live in
    [`lib/redmine_mcp_plugin.rb`](lib/redmine_mcp_plugin.rb).
-5. `Registry.all` is the explicit allowlist of tool classes. For a registered
+5. `Registry.all` is the explicit allowlist of tool classes: the built-in list
+   plus classes other plugins name in `Registry.register`, which refuses at
+   boot a class outside `Tools::Base`, a built-in tool name, or a permission
+   without a declared OAuth scope tier. For a registered
    `tools/call`, the controller resolves every permission required by that
    invocation, including argument-dependent permissions. It rejects read-only
    and role denials with a plain HTTP 403, or an OAuth scope denial with the

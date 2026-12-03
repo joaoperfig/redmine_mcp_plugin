@@ -39,4 +39,5 @@ en:
       tool_description: Description
       parameter_required: required
       edited: edited
+      registered_by: "from plugin %{plugin}"
       restore_defaults: Restore defaults

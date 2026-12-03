@@ -39,4 +39,5 @@ pt:
       tool_description: Descricao
       parameter_required: obrigatorio
       edited: alterado
+      registered_by: "do plugin %{plugin}"
       restore_defaults: Repor textos por omissao
