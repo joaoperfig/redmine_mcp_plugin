@@ -61,8 +61,9 @@ module RedmineMcpPlugin
         end
       end
 
-      # The prompts that used to be hard-coded, retained as the seed for a fresh
-      # install and as the fallback text when an upgrade carries no saved edit.
+      # Current built-in prompt definitions, used by tests and as a reference for
+      # administrators. The table-creating migration keeps its own frozen copy so
+      # later changes here cannot affect a fresh install.
       def defaults
         [GenerateChangelog, QaTicketHistoryReport].map do |prompt_class|
           {

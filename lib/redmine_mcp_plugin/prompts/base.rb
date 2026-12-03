@@ -10,9 +10,10 @@ module RedmineMcpPlugin
     #
     # `Prompts.build` creates one anonymous subclass per stored record and
     # supplies its instruction text and template. The named subclasses in this
-    # directory are not mounted directly; they only provide the metadata and
-    # `DEFAULT_TEXT` used to seed the prompts table and to carry an upgrade's
-    # existing settings text forward.
+    # directory are not mounted directly; they provide the current built-in
+    # metadata and `DEFAULT_TEXT` used by tests and as a reference. The prompt
+    # migration keeps its own literal copy so later edits here cannot change a
+    # fresh install.
     #
     # `REQUEST_PLACEHOLDER` marks where the rendered request section goes; text
     # without it gets the section appended, so an edit can never drop the

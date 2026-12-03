@@ -2,12 +2,12 @@
 
 module RedmineMcpPlugin
   module Prompts
-    # Built-in metadata and default text for the seeded `generate_changelog`
+    # Built-in metadata and current default text for the `generate_changelog`
     # prompt, which produces an Athena-style changelog for the visible issues of
     # one Redmine project version filtered by a single tracker. The live prompt is
     # built from the stored record by `Prompts.build`; this class is not mounted
-    # directly. It exists so a fresh install, and an upgrade that carries saved
-    # settings text forward, start from the original skill.
+    # directly. It provides the current built-in definition for tests and
+    # reference; the prompt migration keeps its own frozen copy.
     class GenerateChangelog < Base
       prompt_name 'generate_changelog'
       title 'Generate changelog'
