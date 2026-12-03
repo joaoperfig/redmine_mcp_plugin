@@ -163,21 +163,37 @@ tokens that already hold `add_issues`.
 | Wiki pages | `list_wiki_pages`, `get_wiki_page` | `view_wiki_pages` |
 | Metadata | `list_enumerations` | None |
 | Time entries | `list_time_entry_activities`, `list_time_entry_fields` | None; project-scoped results follow project visibility |
+| List time entries | `list_time_entries` (all visible projects, one project tree, or one issue) | `view_time_entries`; project and issue contexts also require it on the named project; results follow project and role time-entry visibility |
 | Users | `list_users` | Filtered by Redmine principal visibility |
 | Issue custom fields | `list_issue_custom_fields` | `view_issues`, plus `add_issues` on the project |
 | Create an issue | `create_issue` (optional `custom_fields`, by id or name; see `list_issue_custom_fields`) | `add_issues`; read-only mode must be disabled |
 | Add an issue note | `add_issue_note` | `add_issue_notes`; private notes also require `set_notes_private`; read-only mode must be disabled |
-| Log time | `log_time` | `log_time` on the issue's project; supports time-entry custom fields; the entry is always attributed to the authenticated user; read-only mode must be disabled; for OAuth clients, `log_time` must be ticked as a sign-in scope (it is not by default) |
+| Log time | `log_time` | `log_time` on the issue's project or on a visible project directly; pass either `issue_id` or `project`; supports time-entry custom fields; the entry is always attributed to the authenticated user; read-only mode must be disabled; for OAuth clients, `log_time` must be ticked as a sign-in scope (it is not by default) |
 
 `list_time_entry_fields` resolves an issue or project and returns the required
 time-log fields plus the time-entry custom fields the caller can see, including
 each field's id, name, format, required flag, default and possible values. Pass
-those values to `log_time` as `custom_fields`, keyed by field id or name.
+those values to `log_time` as `custom_fields`, keyed by field id or name. When
+`list_time_entry_fields` is given only a project, its `required_fields` omits
+`issue_id` unless Redmine itself makes that field mandatory for every time entry.
+
+`list_time_entries` lists visible time entries across all projects, or narrows
+to one project tree or issue. Omit `project` and `issue_id` for a global query;
+pass `project` to include its subprojects by default (`include_subprojects: false`
+for the exact project), or `issue_id` for one issue. Optional `user_id`,
+`activity_id`, and spent-on date filters narrow the results. `total_hours` is
+summed over the full filtered set, not just the returned page. Results follow
+Redmine's role-level time-entry visibility, and issue id/subject are omitted when
+the caller cannot read the issue. For a question such as hours spent by one
+person last week, resolve them with `list_users(name: "Sam")`, then call
+`list_time_entries` with the returned `user_id` and the spent-on dates, omitting
+`project` and `issue_id`.
 
 Tool arguments are validated against their declared schemas. The paginated
-tools (`list_projects`, `search_issues`, `list_wiki_pages`, and `list_users`)
-support `limit` and `offset`, report pagination metadata, and cap each page at
-the configured maximum (100 by default, with an absolute maximum of 1000).
+tools (`list_projects`, `search_issues`, `list_wiki_pages`, `list_users`, and
+`list_time_entries`) support `limit` and `offset`, report pagination metadata,
+and cap each page at the configured maximum (100 by default, with an absolute
+maximum of 1000).
 
 ## Prompts
 

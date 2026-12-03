@@ -6,6 +6,10 @@ class McpMetadataControllerTest < Redmine::ControllerTest
   tests McpMetadataController
 
   def setup
+    # Rails 8 draws plugin routes lazily. Draw them before any test stubs
+    # Doorkeeper.config so route drawing does not hit the stub.
+    Rails.application.try(:reload_routes_unless_loaded)
+
     Setting.plugin_redmine_mcp_plugin =
       RedmineMcpPlugin::Settings::DEFAULTS.merge(
         'enabled' => '1',

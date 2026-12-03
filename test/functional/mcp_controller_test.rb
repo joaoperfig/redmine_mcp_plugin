@@ -589,6 +589,21 @@ class McpControllerTest < Redmine::ControllerTest
     assert_not json_body.dig('result', 'isError')
   end
 
+  # list_time_entries declares view_time_entries, so a token without the scope
+  # is challenged by the HTTP gate before the tool body runs.
+  def test_list_time_entries_challenges_for_view_time_entries
+    call = rpc('tools/call', { 'name' => 'list_time_entries',
+                               'arguments' => { 'project' => 'ecookbook' } })
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'view_project')
+    assert_response :forbidden
+    assert_includes response.headers['WWW-Authenticate'], 'scope="view_time_entries'
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'view_project view_time_entries')
+    assert_response :success
+    assert_not json_body.dig('result', 'isError')
+  end
+
   # list_time_entry_fields declares no permission, so the issue lookup is the
   # only gate keeping a token without view_issues from learning which project
   # an issue belongs to.
