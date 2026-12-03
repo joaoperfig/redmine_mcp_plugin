@@ -345,6 +345,18 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
     assert_includes payload[:custom_fields].map { |field| field[:name] }, 'MCP Project Field'
   end
 
+  # Runs on every supported Redmine: 6.1 has no default_value_mode column, so
+  # a fixed date default must not depend on it.
+  def test_list_time_entry_fields_reports_a_fixed_date_default
+    TimeEntryCustomField.create!(name: 'MCP Due', field_format: 'date', default_value: '2026-01-15')
+
+    result = call_as(User.find(2), 'list_time_entry_fields', 'project' => 'ecookbook')[:result]
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    field = result[:structuredContent][:custom_fields].find { |f| f[:name] == 'MCP Due' }
+    assert_equal '2026-01-15', field[:default_value]
+  end
+
   def test_list_time_entry_fields_filters_role_scoped_fields
     TimeEntryCustomField.create!(name: 'MCP Manager', field_format: 'string',
                                  visible: false, role_ids: [1])

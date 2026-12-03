@@ -93,11 +93,14 @@ module RedmineMcpPlugin
       # CustomField#default_value resolves date offsets through User.current,
       # which is not guaranteed to be the caller when a tool runs outside a
       # request. Mirror that calculation with the authenticated user instead.
+      # Date offsets arrived in Redmine 7.0; on 6.1 the column does not exist
+      # and every date default is a fixed date.
       def field_default_value(field)
         raw = field[:default_value]
         return nil if raw.blank?
 
-        if field.field_format == 'date' && field.default_value_mode == 'date_offset'
+        if field.field_format == 'date' && field.has_attribute?(:default_value_mode) &&
+           field.default_value_mode == 'date_offset'
           (user.today + Integer(raw, 10)).iso8601
         else
           raw
