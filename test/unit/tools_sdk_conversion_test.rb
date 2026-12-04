@@ -31,12 +31,12 @@ class RedmineMcpPluginToolsSdkConversionTest < ActiveSupport::TestCase
     end
   end
 
-  # Expected to be twenty-one (16 read + 5 write); a tool silently dropped from
+  # Expected to be twenty-two (16 read + 6 write); a tool silently dropped from
   # or added to the registry would be a security-relevant regression, so the
   # count is pinned.
-  def test_registry_exposes_all_twenty_one_tools
-    assert_equal 21, ALL_TOOLS.size
-    assert_equal 5, ALL_TOOLS.count(&:write?)
+  def test_registry_exposes_all_twenty_two_tools
+    assert_equal 22, ALL_TOOLS.size
+    assert_equal 6, ALL_TOOLS.count(&:write?)
   end
 
   # McpController builds a step-up challenge in the tool's own tier from its
@@ -74,7 +74,7 @@ class RedmineMcpPluginToolsSdkConversionTest < ActiveSupport::TestCase
   def test_write_tools_carry_a_non_read_only_hint
     write_tools = ALL_TOOLS.select(&:write?)
 
-    assert_equal %w[create_issue add_issue_note log_time create_version create_wiki_page].sort,
+    assert_equal %w[create_issue update_issue add_issue_note log_time create_version create_wiki_page].sort,
                  write_tools.map { |t| t.to_h[:name] }.sort
     write_tools.each do |tool|
       assert_not tool.to_h[:annotations][:readOnlyHint], "#{tool} is a write tool"
