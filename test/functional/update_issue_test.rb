@@ -191,6 +191,37 @@ class RedmineMcpPluginUpdateIssueTest < ActiveSupport::TestCase
     assert_equal 'Issue on project 2', Issue.find(4).subject
   end
 
+  def test_assigns_by_user_id_and_returns_a_typed_assignee
+    result = update_issue_as(@user, Issue.find(1), 'assigned_to' => 3)
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    assert_equal 3, Issue.find(1).assigned_to_id
+    assert_equal({ id: 3, name: User.find(3).name, type: 'User' }, result[:structuredContent][:assigned_to])
+  end
+
+  def test_assigns_a_group_by_name_when_group_assignment_is_enabled
+    Member.create!(principal: Group.find(10), project_id: 1, role_ids: [2])
+
+    with_settings(issue_group_assignment: '1') do
+      result = update_issue_as(@user, Issue.find(1), 'assigned_to' => 'A Team')
+
+      assert_not result[:isError], result[:content]&.first&.dig(:text)
+      assert_equal 10, Issue.find(1).assigned_to_id
+      assert_equal 'Group', result[:structuredContent][:assigned_to][:type]
+    end
+  end
+
+  def test_refuses_a_group_when_group_assignment_is_disabled
+    Member.create!(principal: Group.find(10), project_id: 1, role_ids: [2])
+
+    with_settings(issue_group_assignment: '0') do
+      result = update_issue_as(@user, Issue.find(1), 'assigned_to' => 'A Team')
+
+      assert result[:isError]
+      assert_match(/not an assignable user or group/, result[:content].first[:text])
+    end
+  end
+
   def test_adds_a_note_in_the_same_journal_as_the_changes
     issue = Issue.find(1)
     journals_before = issue.journals.count

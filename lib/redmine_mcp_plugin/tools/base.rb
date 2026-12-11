@@ -365,11 +365,15 @@ module RedmineMcpPlugin
         time&.iso8601
       end
 
+      def identity(principal)
+        Base.identity(principal)
+      end
+
       # Typed identity reference {id, name, type} used wherever a person or
       # group is surfaced. The type keeps a Group assignee from being mistaken
       # for a user, and the id keeps same-name principals distinguishable. nil
       # in, nil out, so an optional association can be passed straight through.
-      def identity(principal)
+      def self.identity(principal)
         return nil if principal.nil?
 
         { id: principal.id, name: principal.name, type: principal.is_a?(Group) ? 'Group' : 'User' }

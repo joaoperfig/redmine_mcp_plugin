@@ -77,7 +77,7 @@ module RedmineMcpPlugin
           closed_on: iso(issue.closed_on),
           # Unconditional, so a caller knows whether to page the metadata include.
           attachments_count: issue.attachments.size,
-          custom_fields: visible_custom_fields(issue)
+          custom_fields: IssueFields.visible_custom_fields(issue, user)
         }
 
         payload[:journals]    = journals_for(issue) if arguments.fetch('include_journals', true)
@@ -105,14 +105,6 @@ module RedmineMcpPlugin
         return nil if status.nil?
 
         { id: status.id, name: status.name, is_closed: status.is_closed? }
-      end
-
-      # Issue#visible_custom_field_values applies per-field role visibility.
-      # Reading custom_field_values directly would leak fields core hides.
-      def visible_custom_fields(issue)
-        issue.visible_custom_field_values.map do |value|
-          { id: value.custom_field_id, name: value.custom_field.name, value: value.value }
-        end
       end
 
       # Journal#notes can be private (private_notes), and core gates that on

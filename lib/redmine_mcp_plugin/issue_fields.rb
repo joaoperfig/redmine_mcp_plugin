@@ -35,8 +35,10 @@ module RedmineMcpPlugin
       'description' => { 'type' => 'string', 'description' => 'Issue description. An empty string clears it.' },
       'tracker' => { 'type' => 'string', 'description' => 'Tracker name. Must be available to you in the project.' },
       'priority' => { 'type' => 'string', 'description' => 'Priority name.' },
-      'assigned_to' => { 'type' => %w[string null],
-                         'description' => 'Login of the user to assign to; an empty string or null unassigns.' },
+      'assigned_to' => { 'type' => %w[string integer null],
+                         'description' => 'Who to assign the issue to: a user or group id, a user login, or a ' \
+                                          'group name. Groups need group assignment enabled in Redmine. An ' \
+                                          'empty string or null unassigns.' },
       'start_date' => { 'type' => %w[string null], 'description' => 'Start date as YYYY-MM-DD; null clears it.' },
       'due_date' => { 'type' => %w[string null], 'description' => 'Due date as YYYY-MM-DD; null clears it.' },
       'done_ratio' => { 'type' => 'integer', 'minimum' => 0, 'maximum' => 100,
@@ -104,7 +106,8 @@ module RedmineMcpPlugin
           tracker: issue.tracker&.name,
           status: issue.status&.name,
           priority: issue.priority&.name,
-          assigned_to: issue.assigned_to&.login,
+          author: Tools::Base.identity(issue.author),
+          assigned_to: Tools::Base.identity(issue.assigned_to),
           start_date: issue.start_date&.iso8601,
           due_date: issue.due_date&.iso8601,
           done_ratio: issue.done_ratio,
@@ -180,11 +183,23 @@ module RedmineMcpPlugin
         priority.id
       end
 
-      def assignee_id(issue, login)
-        return '' if login.blank?
+      # Issue#assignable_users is what core's form offers: the project's
+      # assignable members for the issue's tracker, groups when group
+      # assignment is enabled, the author, and the current assignee.
+      def assignee_id(issue, reference)
+        return '' if reference.nil? || reference.to_s.strip.empty?
 
-        assignee = issue.project.assignable_users.find_by(login: login.to_s)
-        raise ToolError, "#{login.inspect} is not an assignable user on #{issue.project.identifier}" if assignee.nil?
+        candidates = issue.assignable_users
+        assignee = if reference.is_a?(Integer)
+                     candidates.detect { |principal| principal.id == reference }
+                   else
+                     name = reference.to_s
+                     candidates.detect { |principal| principal.is_a?(User) && principal.login == name } ||
+                       candidates.detect { |principal| principal.is_a?(Group) && principal.name == name }
+                   end
+        if assignee.nil?
+          raise ToolError, "#{reference.inspect} is not an assignable user or group on #{issue.project.identifier}"
+        end
 
         assignee.id
       end

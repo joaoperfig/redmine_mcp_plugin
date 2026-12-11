@@ -176,7 +176,8 @@ to offer the tool to OAuth clients.
 
 `create_issue` and `update_issue` take the same issue fields: `subject`,
 `description` (an empty string clears it), `tracker`, `priority`, `assigned_to`
-(an empty string or null unassigns), `start_date` and `due_date` (YYYY-MM-DD),
+(a user or group id, a user login, or a group name when Redmine allows group
+assignment; an empty string or null unassigns), `start_date` and `due_date` (YYYY-MM-DD),
 `done_ratio`, `estimated_hours`, `category` and `fixed_version` (name or id),
 `parent_issue_id`, `is_private`, and `custom_fields` (by id or name; see
 `list_issue_custom_fields`). On update, omitting a field leaves it unchanged

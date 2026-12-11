@@ -252,6 +252,19 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
     assert_equal 'overwritten', page.content.reload.text
   end
 
+  # The custom fields follow the caller's role, not whoever User.current is.
+  def test_get_issue_shows_custom_fields_by_the_callers_visibility
+    hidden = manager_only_issue_field
+    CustomValue.create!(customized: Issue.find(1), custom_field: hidden, value: 'secret')
+    User.current = nil
+
+    manager = call_as(User.find(2), 'get_issue', 'id' => 1)[:result]
+    developer = call_as(User.find(3), 'get_issue', 'id' => 1)[:result]
+
+    assert_includes manager[:structuredContent][:custom_fields].pluck(:id), hidden.id
+    assert_not_includes developer[:structuredContent][:custom_fields].pluck(:id), hidden.id
+  end
+
   # --- list_issue_custom_fields ---------------------------------------------
 
   def test_list_issue_custom_fields_is_listed_in_read_only_mode
