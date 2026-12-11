@@ -605,6 +605,26 @@ class McpControllerTest < Redmine::ControllerTest
     assert_not json_body.dig('result', 'isError')
   end
 
+  # Issue.visible ignores OAuth scopes, so update_issue must not let a token
+  # without view_issues edit an issue it could not read.
+  def test_update_issue_refuses_a_token_without_view_issues
+    enable_mcp('read_only' => '0')
+    issue = Issue.find(1)
+    original = issue.subject
+    call = rpc('tools/call', { 'name' => 'update_issue',
+                               'arguments' => { 'issue_id' => issue.id, 'subject' => 'MCP scoped edit' } })
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'edit_issues')
+    assert_response :success
+    assert json_body['result']['isError']
+    assert_match(/No visible issue/, json_body['result']['content'].first['text'])
+    assert_equal original, issue.reload.subject
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'view_issues edit_issues')
+    assert_not json_body.dig('result', 'isError')
+    assert_equal 'MCP scoped edit', issue.reload.subject
+  end
+
   # list_time_entries declares view_time_entries, so a token without the scope
   # is challenged by the HTTP gate before the tool body runs.
   def test_list_time_entries_challenges_for_view_time_entries

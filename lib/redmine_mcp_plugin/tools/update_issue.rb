@@ -47,8 +47,11 @@ module RedmineMcpPlugin
       private
 
       def perform(arguments)
+        # Issue.visible checks roles only; Issue#visible? also applies the
+        # token's scopes, so a token without view_issues cannot edit an issue,
+        # or read back its fields, when it could not read that issue.
         issue = Issue.visible(user).find_by(id: arguments['issue_id'].to_i)
-        raise ToolError, "No visible issue with id #{arguments['issue_id'].inspect}" if issue.nil?
+        raise ToolError, "No visible issue with id #{arguments['issue_id'].inspect}" unless issue&.visible?(user)
 
         authorize!(:edit_issues, issue.project)
         raise ToolError, "Issue ##{issue.id} is not editable" unless issue.attributes_editable?(user)
