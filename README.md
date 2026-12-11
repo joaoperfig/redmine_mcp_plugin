@@ -164,13 +164,17 @@ to offer the tool to OAuth clients.
 | Projects | `list_projects`, `get_project` | `view_project` |
 | Issues | `search_issues`, `get_issue` | `view_issues` |
 | Wiki pages | `list_wiki_pages`, `get_wiki_page` | `view_wiki_pages` |
-| Metadata | `list_enumerations` | None |
+| Metadata | `list_enumerations` (trackers and priorities), `list_statuses` (issue statuses, with whether each closes an issue) | None |
+| Versions | `list_versions` (a project's versions; optional `include_time_totals`) | `view_issues`; time totals also require `view_time_entries` |
 | Time entries | `list_time_entry_activities`, `list_time_entry_fields` | None; project-scoped results follow project visibility |
 | List time entries | `list_time_entries` (all visible projects, one project tree, or one issue) | `view_time_entries`; project and issue contexts also require it on the named project; results follow project and role time-entry visibility |
 | Users | `list_users` | Filtered by Redmine principal visibility |
+| Groups | `get_group` (by name or id; optional `include_users`) | Filtered by Redmine group visibility |
 | Issue custom fields | `list_issue_custom_fields` (pass `project` for a new issue, or `issue_id` for the fields you can change on an existing one, optionally after a `tracker` or `status` change) | `view_issues`, plus `add_issues` on the project, or permission to edit the issue |
 | Create an issue | `create_issue` (fields listed below the table) | `add_issues`; read-only mode must be disabled |
 | Update an issue | `update_issue` (fields listed below the table; also `status`, which follows the workflow, and an optional `notes` entry, private with `private_notes`, saved in the same history entry) | `edit_issues`, or `edit_own_issues` on your own issues; notes need `add_issue_notes`, private notes `set_notes_private`; read-only mode must be disabled; for OAuth clients, `edit_issues` or `edit_own_issues` must be ticked as a sign-in scope (neither is by default) |
+| Create a version | `create_version` | `manage_versions`; `system` sharing requires administrator rights; read-only mode must be disabled |
+| Create or update a wiki page | `create_wiki_page` (replaces the whole text of an existing page) | `edit_wiki_pages`, plus `protect_wiki_pages` for a protected page; read-only mode must be disabled |
 | Add an issue note | `add_issue_note` | `add_issue_notes`; private notes also require `set_notes_private`; read-only mode must be disabled |
 | Log time | `log_time` | `log_time` on the issue's project or on a visible project directly; pass either `issue_id` or `project`; supports time-entry custom fields; the entry is always attributed to the authenticated user; read-only mode must be disabled; for OAuth clients, `log_time` must be ticked as a sign-in scope (it is not by default) |
 
