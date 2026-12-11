@@ -12,7 +12,7 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
            :groups_users, :issues, :issue_statuses, :trackers, :enumerations,
            :enabled_modules, :journals, :journal_details, :versions, :wikis,
            :wiki_pages, :wiki_contents, :custom_fields, :custom_fields_projects,
-           :custom_fields_trackers, :custom_values
+           :custom_fields_trackers, :custom_values, :issue_categories, :projects_trackers
 
   def setup
     Setting.plugin_redmine_mcp_plugin = RedmineMcpPlugin::Settings::DEFAULTS.merge('read_only' => '1')
@@ -324,6 +324,42 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
     assert_match(/permission/i, result[:content].first[:text])
   end
 
+  def test_list_issue_custom_fields_describes_an_existing_issue
+    result = call_as(User.find(2), 'list_issue_custom_fields', 'issue_id' => 1)[:result]
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    payload = result[:structuredContent]
+    assert_equal 1, payload[:issue_id]
+    assert_equal 'Bug', payload[:tracker]
+    assert_includes payload[:custom_fields].pluck(:id), 1
+  end
+
+  def test_list_issue_custom_fields_for_an_issue_follows_the_target_tracker
+    result = call_as(User.find(2), 'list_issue_custom_fields',
+                     'issue_id' => 1, 'tracker' => 'Support request')[:result]
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    assert_equal 'Support request', result[:structuredContent][:tracker]
+    assert_not_includes result[:structuredContent][:custom_fields].pluck(:id), 1
+    assert_equal 'Bug', Issue.find(1).tracker.name, 'describing a tracker change must not save it'
+  end
+
+  def test_list_issue_custom_fields_for_an_issue_needs_edit_permission
+    Role.find(2).remove_permission!(:edit_issues)
+
+    result = call_as(User.find(3), 'list_issue_custom_fields', 'issue_id' => 1)[:result]
+
+    assert result[:isError]
+    assert_match(/permission/i, result[:content].first[:text])
+  end
+
+  def test_list_issue_custom_fields_needs_a_project_or_an_issue
+    result = call_as(User.find(2), 'list_issue_custom_fields')[:result]
+
+    assert result[:isError]
+    assert_match(/project.*issue_id/, result[:content].first[:text])
+  end
+
   def test_list_issue_custom_fields_rejects_unknown_tracker
     result = call_as(User.find(2), 'list_issue_custom_fields',
                      'project' => 'ecookbook', 'tracker' => 'Nope')[:result]
@@ -406,6 +442,31 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
     end
   end
 
+  def test_create_issue_sets_planning_fields
+    result = create_issue_as(User.find(2), extra: { 'start_date' => '2026-03-02', 'due_date' => '2026-03-20',
+                                                    'estimated_hours' => 4, 'category' => 'Printing',
+                                                    'fixed_version' => 3, 'is_private' => true })
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    issue = Issue.find(result[:structuredContent][:id])
+    assert_equal Date.new(2026, 3, 2), issue.start_date
+    assert_equal Date.new(2026, 3, 20), issue.due_date
+    assert_equal 4.0, issue.estimated_hours
+    assert_equal 'Printing', issue.category.name
+    assert_equal 3, issue.fixed_version_id
+    assert issue.is_private?
+    assert_equal 'Printing', result[:structuredContent][:category]
+  end
+
+  def test_create_issue_refuses_an_unknown_category
+    assert_no_difference 'Issue.count' do
+      result = create_issue_as(User.find(2), extra: { 'category' => 'Nope' })
+
+      assert result[:isError]
+      assert_match(/no issue category/, result[:content].first[:text])
+    end
+  end
+
   def test_create_issue_without_custom_fields_still_works
     result = create_issue_as(User.find(2))
 
@@ -414,8 +475,8 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
 
   private
 
-  def create_issue_as(user, custom_fields: nil)
-    arguments = { 'project' => 'ecookbook', 'tracker' => 'Bug', 'subject' => 'MCP custom fields' }
+  def create_issue_as(user, custom_fields: nil, extra: {})
+    arguments = { 'project' => 'ecookbook', 'tracker' => 'Bug', 'subject' => 'MCP custom fields' }.merge(extra)
     arguments['custom_fields'] = custom_fields if custom_fields
     # McpController sets User.current after authenticating; Issue#safe_attributes=
     # reads it, so the tool needs it set the same way here.

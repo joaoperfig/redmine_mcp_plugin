@@ -165,8 +165,11 @@ class McpController < ApplicationController
     end
 
     return true unless @mcp_auth[:mode] == :oauth2
-    return true if permissions.all? { |permission| User.current.allowed_to?(permission, nil, global: true) }
+    return true if permissions.all? { |permission| tool.permission_granted?(User.current, permission) }
 
+    # A permission with alternatives is challenged as the one the role grants:
+    # a token cannot exercise a scope the role lacks.
+    permissions = tool.challenge_permissions(User.current, oauth_scopes: @mcp_auth[:scopes], permissions: permissions)
     role_grantable = tool.permission_scopes_can_authorize?(User.current, permissions: permissions)
     if role_grantable && !RedmineMcpPlugin::ScopeChallenge.obtainable?(@mcp_auth[:scopes], permissions)
       # Signing in again would not request the missing scope, so a challenge

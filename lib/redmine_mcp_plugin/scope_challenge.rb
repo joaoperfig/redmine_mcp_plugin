@@ -25,6 +25,7 @@ module RedmineMcpPlugin
       admin: :write,
       add_issues: :write,
       edit_issues: :write,
+      edit_own_issues: :write,
       add_issue_notes: :write,
       set_notes_private: :write,
       manage_versions: :write,
@@ -58,8 +59,10 @@ module RedmineMcpPlugin
     # private note through add_issue_note), so they cannot be derived from
     # mcp_permission. They are requested up front with the write tools: private
     # notes are routine on a ticket, and the user's role still decides whether
-    # they can set one.
-    INITIAL_WRITE_EXTRAS = %i[set_notes_private].freeze
+    # they can set one. edit_own_issues stands in for edit_issues in
+    # update_issue; it is offered for selection but not ticked by default, so
+    # existing sign-ins keep requesting exactly what they did.
+    INITIAL_WRITE_EXTRAS = %i[set_notes_private edit_own_issues].freeze
 
     module_function
 

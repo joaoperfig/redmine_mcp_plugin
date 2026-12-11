@@ -625,6 +625,30 @@ class McpControllerTest < Redmine::ControllerTest
     assert_equal 'MCP scoped edit', issue.reload.subject
   end
 
+  # A role that grants only edit_own_issues must be challenged for that scope:
+  # an edit_issues scope could never help it. The built-in Non member role
+  # also grants edit_issues in the fixtures, so it loses it too.
+  def test_update_issue_challenges_for_edit_own_issues_when_the_role_grants_only_that
+    enable_mcp('read_only' => '0', 'sign_in_write_scopes' => %w[edit_own_issues])
+    Role.find(2).remove_permission!(:edit_issues)
+    Role.find(4).remove_permission!(:edit_issues)
+    Role.find(2).add_permission!(:edit_own_issues)
+    developer = User.find(3)
+    issue = Issue.find(3)
+    issue.update_column(:author_id, developer.id)
+    call = rpc('tools/call', { 'name' => 'update_issue',
+                               'arguments' => { 'issue_id' => issue.id, 'subject' => 'Own scoped edit' } })
+
+    post_mcp call, oauth_headers(developer, scopes: 'view_issues view_project')
+    assert_response :forbidden
+    assert_includes response.headers['WWW-Authenticate'], 'scope="edit_own_issues"'
+
+    post_mcp call, oauth_headers(developer, scopes: 'view_issues view_project edit_own_issues')
+    assert_response :success
+    assert_not json_body.dig('result', 'isError')
+    assert_equal 'Own scoped edit', issue.reload.subject
+  end
+
   # list_time_entries declares view_time_entries, so a token without the scope
   # is challenged by the HTTP gate before the tool body runs.
   def test_list_time_entries_challenges_for_view_time_entries

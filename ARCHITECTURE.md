@@ -328,9 +328,17 @@ prevents a read challenge from introducing write authority. The client can union
 the challenged scopes with its current grant, re-authorize, and retry. Not every
 client does, so with read-only mode off the initial challenge and
 protected-resource metadata already include the write scopes an administrator
-selected (`Settings.sign_in_write_scopes`, offered from the write tools' scopes
-and `set_notes_private`); only `admin` relies on step-up. `view_private_notes` is
-a bootstrap read scope in both modes.
+selected (`Settings.sign_in_write_scopes`, offered from the write tools' scopes,
+`set_notes_private` and `edit_own_issues`); only `admin` relies on step-up.
+`view_private_notes` is a bootstrap read scope in both modes.
+
+A tool may declare `permission_alternatives`, such as `update_issue`, where
+`edit_own_issues` stands in for `edit_issues`. All three locks accept a required
+permission when the user holds it or one of its alternatives, and a scope
+challenge names the candidate the user's role actually grants, since a scope the
+role lacks could never help. The tool body then applies the narrower rule, here
+that the issue's author is the caller. A tool without alternatives behaves
+exactly as before.
 
 The sign-in request is an explicit selection, never derived from the registry.
 Doorkeeper refuses an authorization request naming any scope the OAuth

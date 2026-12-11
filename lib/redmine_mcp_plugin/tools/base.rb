@@ -65,9 +65,30 @@ module RedmineMcpPlugin
           @mcp_destructive = value
         end
 
+        # Permissions that may stand in for a required one, keyed by the
+        # required permission: { edit_issues: %i[edit_own_issues] } lets a user
+        # whose role grants only edit_own_issues reach the tool, whose body then
+        # applies the narrower rule. Read with no argument.
+        def permission_alternatives(value = NOT_SET)
+          return @mcp_permission_alternatives || {} if value.equal?(NOT_SET)
+
+          @mcp_permission_alternatives = value
+        end
+
         def mcp_permission = @mcp_permission
         def write?         = !!@mcp_write
         def destructive?   = !!@mcp_destructive
+
+        # +permission+ followed by the permissions that may stand in for it.
+        def permission_candidates(permission)
+          [permission.to_sym, *permission_alternatives.fetch(permission.to_sym, [])]
+        end
+
+        # Whether +user+, with whatever OAuth scopes it carries, holds
+        # +permission+ or one of its alternatives somewhere.
+        def permission_granted?(user, permission)
+          permission_candidates(permission).any? { |candidate| user.allowed_to?(candidate, nil, global: true) }
+        end
 
         # Permissions required by this invocation. Tools with argument-dependent
         # authority override this so the HTTP gate can challenge for the whole
@@ -90,21 +111,45 @@ module RedmineMcpPlugin
         # from an OAuth application that does not allow the scope.
         def available_to?(user, oauth_scopes:)
           return false if write? && Settings.read_only?
-          return false unless ScopeChallenge.obtainable?(oauth_scopes, required_permissions)
 
-          role_allows?(user, oauth_scopes: oauth_scopes)
+          # Each permission needs one candidate that the role grants and the
+          # token holds or a new sign-in would request; a candidate meeting only
+          # one of the two can never make the call succeed.
+          required_permissions.all? do |permission|
+            permission_candidates(permission).any? do |candidate|
+              ScopeChallenge.obtainable?(oauth_scopes, [candidate]) &&
+                role_grants?(user, oauth_scopes: oauth_scopes, permission: candidate)
+            end
+          end
         end
 
-        # Checks the declared permission without OAuth scope narrowing, then
-        # restores the exact scopes retained by the authentication context.
+        # Checks the declared permissions, or their alternatives, without OAuth
+        # scope narrowing.
         def role_allows?(user, oauth_scopes:, permissions: required_permissions)
           return true if permissions.empty?
 
-          user.oauth_scope = nil
-          begin
-            permissions.all? { |permission| user.allowed_to?(permission, nil, global: true) }
-          ensure
-            user.oauth_scope = oauth_scopes
+          without_oauth_scope(user, oauth_scopes) do
+            permissions.all? { |permission| permission_granted?(user, permission) }
+          end
+        end
+
+        # Whether the role grants exactly +permission+, ignoring alternatives,
+        # without OAuth scope narrowing.
+        def role_grants?(user, oauth_scopes:, permission:)
+          without_oauth_scope(user, oauth_scopes) { user.allowed_to?(permission, nil, global: true) }
+        end
+
+        # Replaces each permission with the candidate an OAuth step-up should
+        # ask for: the first one the user's role grants, preferring one a new
+        # sign-in can obtain. A scope the role cannot exercise would be a
+        # futile challenge. Without alternatives this returns +permissions+.
+        def challenge_permissions(user, oauth_scopes:, permissions:)
+          permissions.map do |permission|
+            granted = permission_candidates(permission).select do |candidate|
+              role_grants?(user, oauth_scopes: oauth_scopes, permission: candidate)
+            end
+            granted.find { |candidate| ScopeChallenge.obtainable?(oauth_scopes, [candidate]) } ||
+              granted.first || permission.to_sym
           end
         end
 
@@ -172,6 +217,15 @@ module RedmineMcpPlugin
 
         private
 
+        # Clears the token's scope narrowing for a role-only check, then
+        # restores the exact scopes retained by the authentication context.
+        def without_oauth_scope(user, oauth_scopes)
+          user.oauth_scope = nil
+          yield
+        ensure
+          user.oauth_scope = oauth_scopes
+        end
+
         def default_annotations
           MCP::Tool::Annotations.new(
             read_only_hint: !write?,
@@ -205,7 +259,7 @@ module RedmineMcpPlugin
         arguments = arguments.to_h.deep_stringify_keys
         return refusal if klass.write? && Settings.read_only?
         return refusal unless klass.required_permissions(arguments).all? do |permission|
-          user.allowed_to?(permission, nil, global: true)
+          klass.permission_granted?(user, permission)
         end
 
         success(perform(arguments))

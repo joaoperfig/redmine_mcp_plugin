@@ -8,7 +8,8 @@ class RedmineMcpPluginUpdateIssueTest < ActiveSupport::TestCase
   fixtures :projects, :users, :email_addresses, :roles, :members, :member_roles,
            :issues, :issue_statuses, :trackers, :enumerations, :enabled_modules,
            :journals, :journal_details, :custom_fields, :custom_fields_projects,
-           :custom_fields_trackers, :custom_values, :workflows
+           :custom_fields_trackers, :custom_values, :workflows, :versions, :issue_categories,
+           :projects_trackers
 
   def setup
     Setting.plugin_redmine_mcp_plugin = RedmineMcpPlugin::Settings::DEFAULTS.merge('read_only' => '0')
@@ -188,6 +189,123 @@ class RedmineMcpPluginUpdateIssueTest < ActiveSupport::TestCase
     assert result[:isError]
     assert_match(/No visible issue/, result[:content].first[:text])
     assert_equal 'Issue on project 2', Issue.find(4).subject
+  end
+
+  def test_adds_a_note_in_the_same_journal_as_the_changes
+    issue = Issue.find(1)
+    journals_before = issue.journals.count
+
+    result = update_issue_as(@user, issue, 'subject' => 'With a note', 'notes' => 'Changed the subject')
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    issue.reload
+    assert_equal journals_before + 1, issue.journals.count
+    journal = issue.journals.order(:id).last
+    assert_equal 'Changed the subject', journal.notes
+    assert(journal.details.any? { |detail| detail.prop_key == 'subject' })
+    assert_equal journal.id, result[:structuredContent][:journal_id]
+  end
+
+  def test_adds_a_private_note
+    result = update_issue_as(@user, Issue.find(1), 'notes' => 'Internal', 'private_notes' => true)
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    assert Issue.find(1).journals.order(:id).last.private_notes?
+  end
+
+  def test_refuses_a_private_note_without_set_notes_private
+    result = update_issue_as(User.find(3), Issue.find(1), 'notes' => 'Internal', 'private_notes' => true)
+
+    assert result[:isError]
+  end
+
+  def test_updates_planning_fields
+    issue = Issue.find(1)
+
+    result = update_issue_as(@user, issue,
+                             'start_date' => '2026-01-05', 'due_date' => '2026-02-10', 'done_ratio' => 40,
+                             'estimated_hours' => 7.5, 'category' => 'Recipes', 'fixed_version' => 3,
+                             'is_private' => true)
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    issue.reload
+    assert_equal Date.new(2026, 1, 5), issue.start_date
+    assert_equal Date.new(2026, 2, 10), issue.due_date
+    assert_equal 40, issue.done_ratio
+    assert_equal 7.5, issue.estimated_hours
+    assert_equal 'Recipes', issue.category.name
+    assert_equal 3, issue.fixed_version_id
+    assert issue.is_private?
+    assert_equal '2026-01-05', result[:structuredContent][:start_date]
+    assert_equal 'Recipes', result[:structuredContent][:category]
+  end
+
+  def test_clears_planning_fields_with_null
+    issue = Issue.find(1)
+    issue.update_columns(estimated_hours: 3.0, fixed_version_id: 3, category_id: 1)
+
+    result = update_issue_as(@user, issue,
+                             'start_date' => nil, 'due_date' => nil, 'estimated_hours' => nil,
+                             'category' => nil, 'fixed_version' => nil)
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    issue.reload
+    assert_nil issue.start_date
+    assert_nil issue.due_date
+    assert_nil issue.estimated_hours
+    assert_nil issue.category
+    assert_nil issue.fixed_version
+  end
+
+  def test_refuses_an_ambiguous_or_unknown_version_name
+    # Version 4 is shared with the whole project tree and is also named 2.0.
+    ambiguous = update_issue_as(@user, Issue.find(1), 'fixed_version' => '2.0')
+    unknown = update_issue_as(@user, Issue.find(1), 'fixed_version' => 'Nope')
+
+    assert_match(/Several versions/, ambiguous[:content].first[:text])
+    assert_match(/No open version/, unknown[:content].first[:text])
+  end
+
+  def test_sets_and_removes_a_parent
+    issue = Issue.find(1)
+
+    result = update_issue_as(@user, issue, 'parent_issue_id' => 2)
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    assert_equal 2, issue.reload.parent_id
+
+    result = update_issue_as(@user, issue, 'parent_issue_id' => nil)
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    assert_nil issue.reload.parent_id
+  end
+
+  # Developers (role 2) lack set_issues_private; core would silently drop the
+  # flag, so the tool refuses it instead.
+  def test_refuses_a_field_the_user_cannot_set
+    result = update_issue_as(User.find(3), Issue.find(1), 'is_private' => true)
+
+    assert result[:isError]
+    assert_match(/cannot set is_private/, result[:content].first[:text])
+    assert_not Issue.find(1).is_private?
+  end
+
+  # The built-in Non member role also grants edit_issues in the fixtures, so it
+  # is removed there too to leave the developer with edit_own_issues only.
+  def test_edit_own_issues_allows_editing_only_your_own_issues
+    Role.find(2).remove_permission!(:edit_issues)
+    Role.find(4).remove_permission!(:edit_issues)
+    Role.find(2).add_permission!(:edit_own_issues)
+    developer = User.find(3)
+    own = Issue.find(3)
+    own.update_column(:author_id, developer.id)
+
+    result = update_issue_as(developer, own, 'subject' => 'Own edit')
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    assert_equal 'Own edit', own.reload.subject
+
+    result = update_issue_as(developer, Issue.find(1), 'subject' => 'Not mine')
+    assert result[:isError]
+    assert_match(/permission/i, result[:content].first[:text])
+    assert_not_equal 'Not mine', Issue.find(1).subject
   end
 
   private
