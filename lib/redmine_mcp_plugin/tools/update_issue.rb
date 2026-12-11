@@ -8,8 +8,9 @@ module RedmineMcpPlugin
     class UpdateIssue < Base
       tool_name 'update_issue'
       title 'Update issue'
-      description 'Update fields on an existing issue. Omit a field to leave it unchanged; include ' \
-                  'custom_fields to set custom fields. Set assigned_to to an empty string or null to unassign.'
+      description 'Update fields on an existing issue, including its description. Omit a field to leave ' \
+                  'it unchanged; include custom_fields to set custom fields. Set assigned_to to an empty ' \
+                  'string or null to unassign.'
       permission :edit_issues
       write true
       destructive false
@@ -18,7 +19,8 @@ module RedmineMcpPlugin
         'properties' => {
           'issue_id' => { 'type' => 'integer', 'description' => 'Issue id.' },
           'subject' => { 'type' => 'string', 'description' => 'Issue subject.' },
-          'description' => { 'type' => 'string' },
+          'description' => { 'type' => 'string',
+                             'description' => 'Replacement issue description. Pass an empty string to clear it.' },
           'tracker' => { 'type' => 'string', 'description' => 'Tracker name. Must be available for the issue.' },
           'status' => { 'type' => 'string',
                         'description' => 'Status name. Must be a transition the workflow allows this user.' },
@@ -111,6 +113,7 @@ module RedmineMcpPlugin
         {
           id: issue.id,
           subject: issue.subject,
+          description: issue.description,
           project_identifier: issue.project.identifier,
           status: issue.status&.name,
           tracker: issue.tracker&.name,

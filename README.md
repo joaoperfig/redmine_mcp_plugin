@@ -168,9 +168,12 @@ tick it as a sign-in scope to offer the tool to OAuth clients.
 | Users | `list_users` | Filtered by Redmine principal visibility |
 | Issue custom fields | `list_issue_custom_fields` | `view_issues`, plus `add_issues` on the project |
 | Create an issue | `create_issue` (optional `custom_fields`, by id or name; see `list_issue_custom_fields`) | `add_issues`; read-only mode must be disabled |
-| Update an issue | `update_issue` (status changes follow the workflow; an empty or null `assigned_to` unassigns; optional `custom_fields`, by id or name; see `list_issue_custom_fields`) | `edit_issues`; read-only mode must be disabled; for OAuth clients, `edit_issues` must be ticked as a sign-in scope (it is not by default) |
+| Update an issue | `update_issue` (standard fields including `description`; status changes follow the workflow; an empty or null `assigned_to` unassigns; optional `custom_fields`, by id or name; see `list_issue_custom_fields`) | `edit_issues`; read-only mode must be disabled; for OAuth clients, `edit_issues` must be ticked as a sign-in scope (it is not by default) |
 | Add an issue note | `add_issue_note` | `add_issue_notes`; private notes also require `set_notes_private`; read-only mode must be disabled |
 | Log time | `log_time` | `log_time` on the issue's project or on a visible project directly; pass either `issue_id` or `project`; supports time-entry custom fields; the entry is always attributed to the authenticated user; read-only mode must be disabled; for OAuth clients, `log_time` must be ticked as a sign-in scope (it is not by default) |
+
+`update_issue` replaces the issue description with the `description` argument,
+or clears it when the argument is an empty string.
 
 `list_time_entry_fields` resolves an issue or project and returns the required
 time-log fields plus the time-entry custom fields the caller can see, including

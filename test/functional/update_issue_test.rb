@@ -40,6 +40,30 @@ class RedmineMcpPluginUpdateIssueTest < ActiveSupport::TestCase
     assert_equal result[:structuredContent][:journal_id], issue.journals.order(:id).last.id
   end
 
+  def test_updates_the_description_on_its_own
+    issue = Issue.find(1)
+
+    result = update_issue_as(@user, issue, 'description' => 'Replacement body')
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    issue.reload
+    assert_equal 'Replacement body', issue.description
+    assert_equal 'Replacement body', result[:structuredContent][:description]
+    detail = issue.journals.order(:id).last.details.find { |d| d.prop_key == 'description' }
+    assert_equal 'Replacement body', detail.value
+  end
+
+  def test_clears_the_description
+    issue = Issue.find(1)
+
+    result = update_issue_as(@user, issue, 'description' => '')
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    issue.reload
+    assert_equal '', issue.description
+    assert_equal '', result[:structuredContent][:description]
+  end
+
   def test_moves_an_issue_to_an_available_tracker
     issue = Issue.find(1)
 
