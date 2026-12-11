@@ -5,6 +5,11 @@ require File.expand_path('../test_helper', __dir__)
 class RedmineMcpPluginDcrPolicyTest < ActiveSupport::TestCase
   DCR = RedmineMcpPlugin::DynamicClientRegistration
 
+  def setup
+    DCR.available?
+    DCR.configure!
+  end
+
   def teardown
     Setting.clear_cache
   end
