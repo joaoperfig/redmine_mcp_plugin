@@ -175,9 +175,11 @@ tick it as a sign-in scope to offer the tool to OAuth clients.
 `list_time_entry_fields` resolves an issue or project and returns the required
 time-log fields plus the time-entry custom fields the caller can see, including
 each field's id, name, format, required flag, default and possible values. Pass
-those values to `log_time` as `custom_fields`, keyed by field id or name. When
-`list_time_entry_fields` is given only a project, its `required_fields` omits
-`issue_id` unless Redmine itself makes that field mandatory for every time entry.
+those values to `log_time` as `custom_fields`, a list of `{id or name, value}`
+entries like the issue tools take (an object keyed by field id or name is still
+accepted for older clients). When `list_time_entry_fields` is given only a
+project, its `required_fields` omits `issue_id` unless Redmine itself makes that
+field mandatory for every time entry.
 
 `list_time_entries` lists visible time entries across all projects, or narrows
 to one project tree or issue. Omit `project` and `issue_id` for a global query;

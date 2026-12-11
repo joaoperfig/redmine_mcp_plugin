@@ -26,11 +26,25 @@ module RedmineMcpPlugin
           'comments' => { 'type' => 'string', 'description' => 'Comment for the time entry.' },
           'spent_on' => { 'type' => 'string',
                           'description' => 'Date the time was spent, as YYYY-MM-DD. Defaults to today.' },
+          # The object form (values keyed by field id or name) predates the
+          # array form shared with the issue tools. It is still accepted so
+          # existing clients keep working, but only the array is described.
           'custom_fields' => {
-            'type' => 'object',
-            'description' => 'Custom field values keyed by field id or name. Use ' \
-                             'list_time_entry_fields to discover fields, required flags and ' \
-                             'allowed values.',
+            'type' => %w[array object],
+            'description' => 'Custom field values, each naming the field by id or name. Use ' \
+                             'list_time_entry_fields to see the fields, required flags and allowed values.',
+            'items' => {
+              'type' => 'object',
+              'properties' => {
+                'id' => { 'type' => 'integer', 'description' => 'Custom field id.' },
+                'name' => { 'type' => 'string', 'description' => 'Custom field name.' },
+                'value' => { 'type' => %w[string number boolean array null],
+                             'items' => { 'type' => %w[string number boolean null] },
+                             'description' => 'The value. An array for multi-value fields.' }
+              },
+              'required' => %w[value],
+              'additionalProperties' => false
+            },
             'additionalProperties' => {
               'type' => %w[string number boolean array null],
               'items' => { 'type' => %w[string number boolean null] }
@@ -155,27 +169,43 @@ module RedmineMcpPlugin
       def apply_custom_fields(entry, raw)
         return if raw.blank?
 
-        unless raw.is_a?(Hash)
-          raise ToolError, 'custom_fields must be an object keyed by field id or name'
-        end
-
         fields = entry.editable_custom_fields(user)
-        by_id = fields.index_by { |field| field.id.to_s }
-        by_name = fields.index_by { |field| field.name.to_s }
+        values = custom_field_entries(raw).each_with_object({}) do |(reference, value), resolved|
+          field = find_custom_field(fields, reference)
+          raise ToolError, "Custom field #{field.name.inspect} is given more than once" if resolved.key?(field.id.to_s)
 
-        values = raw.to_h do |key, value|
-          field = by_id[key.to_s] || by_name[key.to_s] ||
-                  fields.find { |candidate| candidate.name.to_s.casecmp?(key.to_s) }
-          if field.nil?
-            raise ToolError,
-                  "Unknown or non-editable time entry custom field #{key.inspect}. " \
-                  'Use list_time_entry_fields to discover the available fields.'
-          end
-
-          [field.id.to_s, normalize_custom_field_value(field, value)]
+          resolved[field.id.to_s] = normalize_custom_field_value(field, value)
         end
 
         entry.custom_field_values = values
+      end
+
+      # Turns either accepted form into [reference, value] pairs. A reference
+      # is { id: } or { name: } from the array form, or { key: } from the legacy
+      # object form, whose keys may be either an id or a name.
+      def custom_field_entries(raw)
+        return raw.map { |key, value| [{ key: key.to_s }, value] } if raw.is_a?(Hash)
+
+        raw.map do |item|
+          id = item['id']
+          name = item['name'].presence
+          raise ToolError, 'Each custom field entry needs exactly one of id or name' if id.nil? == name.nil?
+
+          [id.nil? ? { name: name.to_s } : { id: id.to_s }, item['value']]
+        end
+      end
+
+      def find_custom_field(fields, reference)
+        id = reference[:id] || reference[:key]
+        name = reference[:name] || reference[:key]
+        field = (id && fields.find { |f| f.id.to_s == id }) ||
+                (name && (fields.find { |f| f.name.to_s == name } ||
+                          fields.find { |f| f.name.to_s.casecmp?(name) }))
+        return field if field
+
+        raise ToolError,
+              "Unknown or non-editable time entry custom field #{reference.values.first.inspect}. " \
+              'Use list_time_entry_fields to discover the available fields.'
       end
 
       def normalize_custom_field_value(field, value)

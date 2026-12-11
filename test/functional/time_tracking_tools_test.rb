@@ -291,6 +291,51 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
 
     with_read_only_off do
       result = call_as(User.find(2), 'log_time', 'issue_id' => 1, 'hours' => 1,
+                       'custom_fields' => [{ 'id' => phase.id, 'value' => 'Build' },
+                                           { 'name' => 'MCP Ticket', 'value' => 'ABC-1' }])[:result]
+
+      assert_not result[:isError], result[:content]&.first&.dig(:text)
+      entry = TimeEntry.find(result[:structuredContent][:id])
+
+      assert_equal 'Build', entry.custom_field_value(phase)
+      assert_equal 'ABC-1', entry.custom_field_value(ticket)
+    end
+  end
+
+  def test_log_time_needs_exactly_one_of_id_or_name_per_custom_field
+    ticket = TimeEntryCustomField.create!(name: 'MCP Ticket', field_format: 'string')
+
+    with_read_only_off do
+      [{ 'value' => 'x' }, { 'id' => ticket.id, 'name' => 'MCP Ticket', 'value' => 'x' }].each do |item|
+        result = call_as(User.find(2), 'log_time', 'issue_id' => 1, 'hours' => 1,
+                         'custom_fields' => [item])[:result]
+
+        assert result[:isError]
+        assert_match(/exactly one of id or name/, result[:content].first[:text])
+      end
+    end
+  end
+
+  def test_log_time_refuses_a_custom_field_given_twice
+    ticket = TimeEntryCustomField.create!(name: 'MCP Ticket', field_format: 'string')
+
+    with_read_only_off do
+      result = call_as(User.find(2), 'log_time', 'issue_id' => 1, 'hours' => 1,
+                       'custom_fields' => [{ 'id' => ticket.id, 'value' => 'a' },
+                                           { 'name' => 'MCP Ticket', 'value' => 'b' }])[:result]
+
+      assert result[:isError]
+      assert_match(/given more than once/, result[:content].first[:text])
+    end
+  end
+
+  def test_log_time_still_accepts_custom_fields_as_an_object
+    phase = TimeEntryCustomField.create!(name: 'MCP Phase', field_format: 'list',
+                                         possible_values: %w[Build Review])
+    ticket = TimeEntryCustomField.create!(name: 'MCP Ticket', field_format: 'string')
+
+    with_read_only_off do
+      result = call_as(User.find(2), 'log_time', 'issue_id' => 1, 'hours' => 1,
                        'custom_fields' => { phase.id.to_s => 'Build', 'MCP Ticket' => 'ABC-1' })[:result]
 
       assert_not result[:isError], result[:content]&.first&.dig(:text)
@@ -310,7 +355,7 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
 
     with_read_only_off do
       result = call_as(User.find(2), 'log_time', 'issue_id' => 1, 'hours' => 1,
-                       'custom_fields' => { overtime.id.to_s => true })[:result]
+                       'custom_fields' => [{ 'id' => overtime.id, 'value' => true }])[:result]
 
       assert_not result[:isError], result[:content]&.first&.dig(:text)
       entry = TimeEntry.find(result[:structuredContent][:id])
@@ -324,7 +369,7 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
 
     with_read_only_off do
       result = call_as(User.find(2), 'log_time', 'issue_id' => 1, 'hours' => 1,
-                       'custom_fields' => { overtime.id.to_s => 'maybe' })[:result]
+                       'custom_fields' => [{ 'id' => overtime.id, 'value' => 'maybe' }])[:result]
 
       assert result[:isError]
       assert_match(/expects a boolean value/, result[:content].first[:text])
@@ -341,7 +386,7 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
       assert_match(/Mcp required cannot be blank/i, missing[:content].first[:text])
 
       supplied = call_as(User.find(2), 'log_time', 'issue_id' => 1, 'hours' => 1,
-                         'custom_fields' => { required.id.to_s => 'present' })[:result]
+                         'custom_fields' => [{ 'id' => required.id, 'value' => 'present' }])[:result]
       assert_not supplied[:isError], supplied[:content]&.first&.dig(:text)
     end
   end
@@ -365,9 +410,9 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
                                           visible: false, role_ids: [1])
 
     with_read_only_off do
-      [hidden.id.to_s, 'No such field'].each do |key|
+      [{ 'id' => hidden.id }, { 'name' => 'No such field' }].each do |reference|
         result = call_as(User.find(3), 'log_time', 'issue_id' => 1, 'hours' => 1,
-                         'custom_fields' => { key => 'value' })[:result]
+                         'custom_fields' => [reference.merge('value' => 'value')])[:result]
 
         assert result[:isError]
         assert_match(/Unknown or non-editable time entry custom field/,
@@ -382,7 +427,7 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
 
     with_read_only_off do
       result = call_as(User.find(2), 'log_time', 'issue_id' => 1, 'hours' => 1,
-                       'custom_fields' => { tags.id.to_s => %w[one three] })[:result]
+                       'custom_fields' => [{ 'id' => tags.id, 'value' => %w[one three] }])[:result]
 
       assert_not result[:isError], result[:content]&.first&.dig(:text)
       entry = TimeEntry.find(result[:structuredContent][:id])
@@ -396,7 +441,7 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
 
     with_read_only_off do
       result = call_as(User.find(2), 'log_time', 'issue_id' => 1, 'hours' => 1,
-                       'custom_fields' => { field.id.to_s => %w[one two] })[:result]
+                       'custom_fields' => [{ 'id' => field.id, 'value' => %w[one two] }])[:result]
 
       assert result[:isError]
       assert_match(/accepts a single value/, result[:content].first[:text])
