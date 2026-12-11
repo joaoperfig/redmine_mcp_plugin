@@ -8,7 +8,7 @@ class RedmineMcpPluginUpdateIssueTest < ActiveSupport::TestCase
   fixtures :projects, :users, :email_addresses, :roles, :members, :member_roles,
            :issues, :issue_statuses, :trackers, :enumerations, :enabled_modules,
            :journals, :journal_details, :custom_fields, :custom_fields_projects,
-           :custom_fields_trackers, :custom_values
+           :custom_fields_trackers, :custom_values, :workflows
 
   def setup
     Setting.plugin_redmine_mcp_plugin = RedmineMcpPlugin::Settings::DEFAULTS.merge('read_only' => '0')
@@ -48,6 +48,49 @@ class RedmineMcpPluginUpdateIssueTest < ActiveSupport::TestCase
     assert_not result[:isError], result[:content]&.first&.dig(:text)
     assert_equal 'Feature request', issue.reload.tracker.name
     assert_equal 'Feature request', result[:structuredContent][:tracker]
+  end
+
+  def test_changes_the_status_through_the_workflow
+    issue = Issue.find(1)
+
+    result = update_issue_as(@user, issue, 'status' => 'Assigned')
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    assert_equal 'Assigned', issue.reload.status.name
+    assert_equal 'Assigned', result[:structuredContent][:status]
+  end
+
+  def test_refuses_a_status_the_workflow_does_not_allow
+    issue = Issue.find(1)
+    WorkflowTransition.where(role_id: 1, tracker_id: issue.tracker_id, old_status_id: issue.status_id,
+                             new_status_id: 2).delete_all
+
+    result = update_issue_as(@user, issue, 'status' => 'Assigned')
+
+    assert result[:isError]
+    assert_match(/not an allowed transition/, result[:content].first[:text])
+    assert_equal 'New', issue.reload.status.name
+  end
+
+  def test_unassigns_with_an_empty_assigned_to
+    issue = Issue.find(1)
+    issue.update_column(:assigned_to_id, 3)
+
+    result = update_issue_as(@user, issue, 'assigned_to' => '')
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    assert_nil issue.reload.assigned_to
+    assert_nil result[:structuredContent][:assigned_to]
+  end
+
+  def test_unassigns_with_a_null_assigned_to
+    issue = Issue.find(1)
+    issue.update_column(:assigned_to_id, 3)
+
+    result = update_issue_as(@user, issue, 'assigned_to' => nil)
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    assert_nil issue.reload.assigned_to
   end
 
   def test_resolves_custom_fields_against_the_new_tracker

@@ -9,7 +9,7 @@ module RedmineMcpPlugin
       tool_name 'update_issue'
       title 'Update issue'
       description 'Update fields on an existing issue. Omit a field to leave it unchanged; include ' \
-                  'custom_fields to set custom fields.'
+                  'custom_fields to set custom fields. Set assigned_to to an empty string or null to unassign.'
       permission :edit_issues
       write true
       destructive false
@@ -20,8 +20,11 @@ module RedmineMcpPlugin
           'subject' => { 'type' => 'string', 'description' => 'Issue subject.' },
           'description' => { 'type' => 'string' },
           'tracker' => { 'type' => 'string', 'description' => 'Tracker name. Must be available for the issue.' },
+          'status' => { 'type' => 'string',
+                        'description' => 'Status name. Must be a transition the workflow allows this user.' },
           'priority' => { 'type' => 'string', 'description' => 'Priority name.' },
-          'assigned_to' => { 'type' => 'string', 'description' => 'Login of the user to assign to.' },
+          'assigned_to' => { 'type' => %w[string null],
+                             'description' => 'Login of the user to assign to; an empty string or null unassigns.' },
           'custom_fields' => {
             'type' => 'array',
             'description' => 'Custom field values, each naming the field by id or name. Use ' \
@@ -81,12 +84,24 @@ module RedmineMcpPlugin
           raise ToolError, "#{login.inspect} is not an assignable user on #{issue.project.identifier}" if assignee.nil?
 
           attributes['assigned_to_id'] = assignee.id
+        elsif arguments.key?('assigned_to')
+          attributes['assigned_to_id'] = ''
         end
 
         # Core records field changes through the current journal; without it an
         # update leaves no history entry.
         issue.init_journal(user)
         issue.safe_attributes = attributes
+        # Core silently drops a status the workflow does not allow, so check it
+        # here; after the tracker is set, since the workflow depends on it.
+        if (status_name = arguments['status'].presence)
+          status = issue.new_statuses_allowed_to(user).detect { |s| s.name == status_name.to_s }
+          if status.nil?
+            raise ToolError, "Status #{status_name.inspect} is not an allowed transition for issue ##{issue.id}"
+          end
+
+          issue.safe_attributes = { 'status_id' => status.id }
+        end
         # Resolve after the tracker is set: the settable fields depend on it.
         if arguments.key?('custom_fields')
           issue.safe_attributes = { 'custom_field_values' => IssueCustomFields.resolve(issue, user, arguments['custom_fields']) }
