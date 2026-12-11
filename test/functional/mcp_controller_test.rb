@@ -383,7 +383,7 @@ class McpControllerTest < Redmine::ControllerTest
     oauth = oauth_headers(User.find(2), scopes: 'add_issue_notes')
 
     post_mcp rpc('tools/call', { 'name' => 'add_issue_note',
-                                 'arguments' => { 'id' => 1, 'notes' => 'Private', 'private' => true } }), oauth
+                                 'arguments' => { 'issue_id' => 1, 'notes' => 'Private', 'private' => true } }), oauth
 
     assert_response :forbidden
     assert_equal(
@@ -439,7 +439,7 @@ class McpControllerTest < Redmine::ControllerTest
     assert_not administrator.builtin_role.allowed_to?(:set_notes_private)
 
     post_mcp rpc('tools/call', { 'name' => 'add_issue_note',
-                                 'arguments' => { 'id' => 1, 'notes' => 'Private', 'private' => true } }),
+                                 'arguments' => { 'issue_id' => 1, 'notes' => 'Private', 'private' => true } }),
              oauth_headers(administrator, scopes: 'view_issues')
 
     assert_response :forbidden
@@ -451,7 +451,7 @@ class McpControllerTest < Redmine::ControllerTest
     )
 
     post_mcp rpc('tools/call', { 'name' => 'add_issue_note',
-                                 'arguments' => { 'id' => 1, 'notes' => 'Authorized', 'private' => true } }),
+                                 'arguments' => { 'issue_id' => 1, 'notes' => 'Authorized', 'private' => true } }),
              oauth_headers(administrator, scopes: 'admin')
     assert_response :success
     assert_not json_body.dig('result', 'isError')
@@ -503,7 +503,7 @@ class McpControllerTest < Redmine::ControllerTest
     secret = 'private-database-detail-/var/redmine'
     Issue.stubs(:visible).raises(StandardError, secret)
 
-    post_mcp rpc('tools/call', { 'name' => 'get_issue', 'arguments' => { 'id' => 1 } }),
+    post_mcp rpc('tools/call', { 'name' => 'get_issue', 'arguments' => { 'issue_id' => 1 } }),
              api_key_headers(User.find(2))
 
     assert_equal(-32_603, json_body.dig('error', 'code'))
@@ -524,7 +524,7 @@ class McpControllerTest < Redmine::ControllerTest
   def test_invisible_issue_is_reported_as_not_found
     issue = Issue.find(4)
     issue.update_columns(is_private: true)
-    post_mcp rpc('tools/call', { 'name' => 'get_issue', 'arguments' => { 'id' => issue.id } }),
+    post_mcp rpc('tools/call', { 'name' => 'get_issue', 'arguments' => { 'issue_id' => issue.id } }),
              api_key_headers(User.find(7))
     assert_response :success
     assert json_body['result']['isError']
@@ -538,6 +538,16 @@ class McpControllerTest < Redmine::ControllerTest
     returned = json_body['result']['structuredContent']['issues'].pluck('id')
     assert_equal returned.sort, Issue.visible(user).where(id: returned).pluck(:id).sort
     assert Issue.count > returned.size, 'fixture set should be larger than what one user can see'
+  end
+
+  # People come back as typed identities, the same shape get_issue uses.
+  def test_search_issues_returns_people_as_typed_identities
+    post_mcp rpc('tools/call', { 'name' => 'search_issues', 'arguments' => { 'status' => 'all' } }),
+             api_key_headers(User.find(2))
+
+    row = json_body['result']['structuredContent']['issues'].find { |issue| issue['id'] == 2 }
+    assert_equal({ 'id' => 2, 'name' => User.find(2).name, 'type' => 'User' }, row['author'])
+    assert_equal({ 'id' => 3, 'name' => User.find(3).name, 'type' => 'User' }, row['assigned_to'])
   end
 
   def test_list_users_respects_users_visibility
@@ -554,7 +564,7 @@ class McpControllerTest < Redmine::ControllerTest
     issue = Issue.find(1)
     others = Journal.create!(journalized: issue, user: User.find(3), notes: 'Private by other', private_notes: true)
     own = Journal.create!(journalized: issue, user: User.find(2), notes: 'Private by self', private_notes: true)
-    call = rpc('tools/call', { 'name' => 'get_issue', 'arguments' => { 'id' => issue.id } })
+    call = rpc('tools/call', { 'name' => 'get_issue', 'arguments' => { 'issue_id' => issue.id } })
 
     post_mcp call, oauth_headers(User.find(2), scopes: 'view_issues view_project')
     ids = json_body['result']['structuredContent']['journals'].pluck('id')
@@ -570,7 +580,7 @@ class McpControllerTest < Redmine::ControllerTest
   def test_add_issue_note_refuses_a_token_without_view_issues
     enable_mcp('read_only' => '0')
     issue = Issue.find(1)
-    call = rpc('tools/call', { 'name' => 'add_issue_note', 'arguments' => { 'id' => issue.id, 'notes' => 'Hi' } })
+    call = rpc('tools/call', { 'name' => 'add_issue_note', 'arguments' => { 'issue_id' => issue.id, 'notes' => 'Hi' } })
 
     assert_no_difference -> { issue.journals.count } do
       post_mcp call, oauth_headers(User.find(2), scopes: 'add_issue_notes')

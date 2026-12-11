@@ -212,7 +212,9 @@ person last week, resolve them with `list_users(name: "Sam")`, then call
 `list_time_entries` with the returned `user_id` and the spent-on dates, omitting
 `project` and `issue_id`.
 
-Tool arguments are validated against their declared schemas. The paginated
+Tool arguments are validated against their declared schemas. Every tool that
+takes an issue names it `issue_id`; `get_issue` and `add_issue_note` still accept
+their older `id` argument so existing clients keep working. The paginated
 tools (`list_projects`, `search_issues`, `list_wiki_pages`, `list_users`, and
 `list_time_entries`) support `limit` and `offset`, report pagination metadata,
 and cap each page at the configured maximum (100 by default, with an absolute

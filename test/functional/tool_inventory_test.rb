@@ -110,7 +110,7 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
   # --- get_issue reshaped payload -------------------------------------------
 
   def test_get_issue_returns_typed_identities_and_closed_on_and_status_object
-    result = call_as(User.find(1), 'get_issue', 'id' => 1)[:result]
+    result = call_as(User.find(1), 'get_issue', 'issue_id' => 1)[:result]
 
     assert_not result[:isError]
     payload = result[:structuredContent]
@@ -121,7 +121,7 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
   end
 
   def test_get_issue_journal_actor_is_a_typed_identity
-    result = call_as(User.find(1), 'get_issue', 'id' => 1, 'include_journals' => true)[:result]
+    result = call_as(User.find(1), 'get_issue', 'issue_id' => 1, 'include_journals' => true)[:result]
 
     journals = result[:structuredContent][:journals]
     assert journals.present?, 'issue 1 has journals'
@@ -129,7 +129,7 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
   end
 
   def test_get_issue_includes_are_opt_in
-    without = call_as(User.find(1), 'get_issue', 'id' => 1)[:result][:structuredContent]
+    without = call_as(User.find(1), 'get_issue', 'issue_id' => 1)[:result][:structuredContent]
     assert_not without.key?(:relations)
     assert_not without.key?(:children)
     assert_not without.key?(:attachments)
@@ -137,13 +137,27 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
     # is not requested, so a caller knows whether paging it is worthwhile.
     assert without.key?(:attachments_count)
 
-    with = call_as(User.find(1), 'get_issue', 'id' => 1, 'include_relations' => true,
+    with = call_as(User.find(1), 'get_issue', 'issue_id' => 1, 'include_relations' => true,
                    'include_children' => true, 'include_attachments' => true)[:result][:structuredContent]
     assert with.key?(:relations)
     assert with.key?(:children)
     assert with.key?(:attachments)
     assert with[:attachments].key?(:total_count), 'the attachments include is a pagination envelope'
     assert with[:attachments].key?(:items)
+  end
+
+  def test_get_issue_still_accepts_the_old_id_argument
+    result = call_as(User.find(1), 'get_issue', 'id' => 1)[:result]
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    assert_equal 1, result[:structuredContent][:id]
+  end
+
+  def test_get_issue_needs_an_issue_id
+    result = call_as(User.find(1), 'get_issue')[:result]
+
+    assert result[:isError]
+    assert_match(/issue_id is required/, result[:content].first[:text])
   end
 
   # include_spent_hours requires view_time_entries; the override folds it into
@@ -258,8 +272,8 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
     CustomValue.create!(customized: Issue.find(1), custom_field: hidden, value: 'secret')
     User.current = nil
 
-    manager = call_as(User.find(2), 'get_issue', 'id' => 1)[:result]
-    developer = call_as(User.find(3), 'get_issue', 'id' => 1)[:result]
+    manager = call_as(User.find(2), 'get_issue', 'issue_id' => 1)[:result]
+    developer = call_as(User.find(3), 'get_issue', 'issue_id' => 1)[:result]
 
     assert_includes manager[:structuredContent][:custom_fields].pluck(:id), hidden.id
     assert_not_includes developer[:structuredContent][:custom_fields].pluck(:id), hidden.id

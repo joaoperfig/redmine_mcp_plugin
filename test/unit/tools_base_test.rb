@@ -287,7 +287,7 @@ class RedmineMcpPluginToolsBaseTest < ActiveSupport::TestCase
   def test_get_issue_runs_through_the_sdk_server
     server = build_server(User.find(1))
 
-    result = server.handle(tool_call('get_issue', 'id' => 1))[:result]
+    result = server.handle(tool_call('get_issue', 'issue_id' => 1))[:result]
 
     assert_not result[:isError]
     assert_equal 1, result[:structuredContent][:id]
@@ -311,7 +311,7 @@ class RedmineMcpPluginToolsBaseTest < ActiveSupport::TestCase
     issue.update_columns(is_private: true)
     server = build_server(User.find(7))
 
-    result = server.handle(tool_call('get_issue', 'id' => issue.id))[:result]
+    result = server.handle(tool_call('get_issue', 'issue_id' => issue.id))[:result]
 
     assert result[:isError]
     assert_match(/No visible issue/, result[:content].first[:text])

@@ -601,6 +601,18 @@ class RedmineMcpPluginTimeTrackingToolsTest < ActiveSupport::TestCase
     assert_equal 'Design', first[:activity][:name]
   end
 
+  def test_list_time_entries_returns_visible_custom_fields
+    field = TimeEntryCustomField.create!(name: 'MCP Ticket', field_format: 'string')
+    CustomValue.create!(customized: TimeEntry.find(1), custom_field: field, value: 'ABC-1')
+
+    result = call_as(User.find(2), 'list_time_entries', 'project' => 'ecookbook',
+                     'include_subprojects' => false)[:result]
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    entry = result[:structuredContent][:time_entries].find { |row| row[:id] == 1 }
+    assert_includes entry[:custom_fields], { id: field.id, name: 'MCP Ticket', value: 'ABC-1' }
+  end
+
   def test_list_time_entries_includes_subprojects_by_default
     result = call_as(User.find(3), 'list_time_entries', 'project' => 'ecookbook')[:result]
 

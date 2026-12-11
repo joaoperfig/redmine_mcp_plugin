@@ -65,7 +65,7 @@ module RedmineMcpPlugin
         offset      = offset_for(arguments)
         total       = scope.count
         total_hours = scope.sum(:hours).to_f
-        rows        = scope.includes(:project, :user, :activity, :issue)
+        rows        = scope.includes(:project, :user, :activity, :issue, :custom_values)
                             .order(spent_on: :desc, id: :desc)
                             .offset(offset).limit(limit)
                             .map { |entry| summarise(entry) }
@@ -140,8 +140,16 @@ module RedmineMcpPlugin
           comments: entry.comments.presence,
           spent_on: entry.spent_on&.iso8601,
           created_on: iso(entry.created_on),
-          updated_on: iso(entry.updated_on)
+          updated_on: iso(entry.updated_on),
+          custom_fields: custom_fields(entry)
         }
+      end
+
+      # Same shape as log_time's response; core hides fields the roles cannot see.
+      def custom_fields(entry)
+        entry.visible_custom_field_values(user).map do |value|
+          { id: value.custom_field_id, name: value.custom_field.name, value: value.value }
+        end
       end
 
       # TimeEntry.visible applies project and role-level time-entry visibility,

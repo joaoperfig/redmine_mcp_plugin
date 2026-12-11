@@ -11,7 +11,8 @@ module RedmineMcpPlugin
       input_schema(
         'type' => 'object',
         'properties' => {
-          'id' => { 'type' => 'integer', 'description' => 'Issue id.' },
+          'issue_id' => { 'type' => 'integer', 'description' => 'Issue id. Required.' },
+          'id' => { 'type' => 'integer', 'description' => 'Deprecated alias for issue_id.' },
           'include_journals' => { 'type' => 'boolean',
                                   'description' => 'Include notes and change history. Defaults to true.' },
           'include_relations' => { 'type' => 'boolean',
@@ -31,7 +32,8 @@ module RedmineMcpPlugin
                                      'description' => 'Include spent and total spent hours. Requires ' \
                                                       'view_time_entries. Defaults to false.' }
         },
-        'required' => %w[id],
+        # issue_id is not listed as required so that callers still sending the
+        # old id argument keep working; #perform enforces one of the two.
         'additionalProperties' => false
       )
 
@@ -48,8 +50,11 @@ module RedmineMcpPlugin
       private
 
       def perform(arguments)
-        issue = Issue.visible(user).find_by(id: arguments['id'].to_i)
-        raise ToolError, "No visible issue with id #{arguments['id'].inspect}" if issue.nil?
+        issue_id = arguments['issue_id'] || arguments['id']
+        raise ToolError, 'issue_id is required' if issue_id.nil?
+
+        issue = Issue.visible(user).find_by(id: issue_id.to_i)
+        raise ToolError, "No visible issue with id #{issue_id.inspect}" if issue.nil?
 
         authorize!(:view_issues, issue.project)
 
