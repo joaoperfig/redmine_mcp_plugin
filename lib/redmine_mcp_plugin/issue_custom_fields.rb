@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 module RedmineMcpPlugin
-  # Describes and resolves the custom fields a user may set on a new issue.
+  # Describes and resolves the custom fields a user may set on an issue.
   #
-  # Everything is derived from an unsaved Issue so the answer matches what the
-  # Redmine issue form offers: tracker and project assignment, role-based field
+  # Everything is derived from the issue so the answer matches what the Redmine
+  # issue form offers: tracker and project assignment, role-based field
   # visibility and workflow read-only/required rules.
   module IssueCustomFields
     class << self

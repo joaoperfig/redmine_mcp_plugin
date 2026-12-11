@@ -5,8 +5,9 @@ module RedmineMcpPlugin
     class ListIssueCustomFields < Base
       tool_name 'list_issue_custom_fields'
       title 'List issue custom fields'
-      description 'List the custom fields you can set when creating an issue in a project, with their ' \
-                  'required flag and allowed values. Pass the result to create_issue as custom_fields.'
+      description 'List the custom fields you can set when creating or updating an issue in a project, ' \
+                  'with their required flag and allowed values. Pass the result to create_issue or ' \
+                  'update_issue as custom_fields.'
       # A read tool must declare a read-tier permission: the HTTP gate builds a
       # read step-up challenge from it, and ScopeChallenge refuses to put a
       # write scope such as add_issues in one. add_issues is checked per project

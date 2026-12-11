@@ -163,6 +163,7 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
 
     assert_not_includes names, 'create_version'
     assert_not_includes names, 'create_wiki_page'
+    assert_not_includes names, 'update_issue'
   end
 
   def test_create_wiki_page_advertises_idempotent_non_destructive_write
@@ -419,7 +420,9 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
     # McpController sets User.current after authenticating; Issue#safe_attributes=
     # reads it, so the tool needs it set the same way here.
     User.current = user
-    with_read_only_off { call_as(user, 'create_issue', arguments)[:result] }
+    with_settings(notified_events: []) do
+      with_read_only_off { call_as(user, 'create_issue', arguments)[:result] }
+    end
   ensure
     User.current = nil
   end

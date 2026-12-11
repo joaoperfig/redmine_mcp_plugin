@@ -305,6 +305,22 @@ class McpControllerTest < Redmine::ControllerTest
     )
   end
 
+  def test_issue_update_challenge_requests_the_edit_issues_scope
+    enable_mcp('read_only' => '0', 'sign_in_write_scopes' => %w[edit_issues])
+    oauth = oauth_headers(User.find(2), scopes: 'view_issues')
+
+    post_mcp rpc('tools/call', { 'name' => 'update_issue',
+                                 'arguments' => { 'issue_id' => 1, 'subject' => 'x' } }), oauth
+
+    assert_response :forbidden
+    assert_equal(
+      'Bearer error="insufficient_scope", scope="edit_issues", ' \
+      'resource_metadata="http://test.host/.well-known/oauth-protected-resource/mcp", ' \
+      'error_description="The access token lacks the scope required for this operation"',
+      response.headers['WWW-Authenticate']
+    )
+  end
+
   # An upgrade that registers log_time must not change what clients request at
   # sign-in: OAuth applications configured for the old set would refuse every
   # sign-in with invalid_scope. Until an administrator ticks log_time, tokens
@@ -587,6 +603,26 @@ class McpControllerTest < Redmine::ControllerTest
       post_mcp call, oauth_headers(User.find(2), scopes: 'view_issues log_time')
     end
     assert_not json_body.dig('result', 'isError')
+  end
+
+  # Issue.visible ignores OAuth scopes, so update_issue must not let a token
+  # without view_issues edit an issue it could not read.
+  def test_update_issue_refuses_a_token_without_view_issues
+    enable_mcp('read_only' => '0')
+    issue = Issue.find(1)
+    original = issue.subject
+    call = rpc('tools/call', { 'name' => 'update_issue',
+                               'arguments' => { 'issue_id' => issue.id, 'subject' => 'MCP scoped edit' } })
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'edit_issues')
+    assert_response :success
+    assert json_body['result']['isError']
+    assert_match(/No visible issue/, json_body['result']['content'].first['text'])
+    assert_equal original, issue.reload.subject
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'view_issues edit_issues')
+    assert_not json_body.dig('result', 'isError')
+    assert_equal 'MCP scoped edit', issue.reload.subject
   end
 
   # list_time_entries declares view_time_entries, so a token without the scope
