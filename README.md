@@ -162,7 +162,7 @@ to offer the tool to OAuth clients.
 |---|---|---|
 | Identity | `whoami` | None |
 | Projects | `list_projects`, `get_project` | `view_project` |
-| Issues | `search_issues`, `get_issue` | `view_issues` |
+| Issues | `search_issues` (filters include text, optionally in notes, status, assignee, tracker, version, author, category, dates, and custom fields marked as filters), `get_issue` | `view_issues`; notes search skips private notes without `view_private_notes` |
 | Wiki pages | `list_wiki_pages`, `get_wiki_page` | `view_wiki_pages` |
 | Metadata | `list_enumerations` (trackers and priorities), `list_statuses` (issue statuses, with whether each closes an issue) | None |
 | Versions | `list_versions` (a project's versions; optional `include_time_totals`) | `view_issues`; time totals also require `view_time_entries` |

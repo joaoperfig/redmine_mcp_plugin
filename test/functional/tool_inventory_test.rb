@@ -279,6 +279,70 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
     assert_not_includes developer[:structuredContent][:custom_fields].pluck(:id), hidden.id
   end
 
+  # --- search_issues filters ------------------------------------------------
+
+  def test_search_issues_status_id_searches_every_status
+    assert_equal [8, 11, 12], search_ids(User.find(2), 'project' => 'ecookbook', 'status_id' => 5).sort
+  end
+
+  def test_search_issues_filters_by_assignee_id
+    assert_equal [2, 3], search_ids(User.find(2), 'project' => 'ecookbook', 'assigned_to_id' => 3).sort
+  end
+
+  def test_search_issues_filters_by_custom_field_id_or_name
+    by_id = search_ids(User.find(2), 'status' => 'all', 'custom_fields' => [{ 'id' => 1, 'value' => 'MySQL' }])
+    by_name = search_ids(User.find(2), 'status' => 'all',
+                                       'custom_fields' => [{ 'name' => 'Database', 'value' => %w[MySQL Oracle] }])
+
+    assert_equal [3], by_id
+    assert_equal [3], by_name
+  end
+
+  def test_search_issues_matches_a_key_value_list_by_label
+    field = IssueCustomField.create!(name: 'Tier', field_format: 'enumeration', is_filter: true,
+                                     is_for_all: true, tracker_ids: [1])
+    gold = field.enumerations.create!(name: 'Gold', position: 1)
+    CustomValue.create!(customized: Issue.find(1), custom_field: field, value: gold.id.to_s)
+
+    assert_equal [1], search_ids(User.find(2), 'custom_fields' => [{ 'name' => 'Tier', 'value' => 'Gold' }])
+  end
+
+  def test_search_issues_refuses_a_field_that_is_not_a_filter
+    result = call_as(User.find(2), 'search_issues',
+                     'custom_fields' => [{ 'name' => 'Float field', 'value' => '2.1' }])[:result]
+
+    assert result[:isError]
+    assert_match(/No searchable custom field/, result[:content].first[:text])
+  end
+
+  def test_search_issues_hides_a_custom_field_the_caller_cannot_see
+    field = manager_only_issue_field
+    field.update!(is_filter: true)
+    CustomValue.create!(customized: Issue.find(1), custom_field: field, value: 'secret')
+    filter = { 'custom_fields' => [{ 'id' => field.id, 'value' => 'secret' }] }
+
+    assert_equal [1], search_ids(User.find(2), filter)
+    result = call_as(User.find(3), 'search_issues', filter)[:result]
+    assert result[:isError]
+    assert_match(/No searchable custom field/, result[:content].first[:text])
+  end
+
+  def test_search_issues_can_match_notes
+    without = search_ids(User.find(2), 'query' => 'Redmine links')
+    with = search_ids(User.find(2), 'query' => 'Redmine links', 'search_notes' => true)
+
+    assert_not_includes without, 1
+    assert_includes with, 1
+  end
+
+  def test_search_issues_skips_private_notes_the_caller_cannot_read
+    Journal.find(2).update_columns(private_notes: true)
+    filter = { 'query' => 'Redmine links', 'search_notes' => true }
+
+    assert_includes search_ids(User.find(2), filter), 1, 'the author still finds their own private note'
+    assert_not_includes search_ids(User.find(3), filter), 1
+  end
+
   # --- list_issue_custom_fields ---------------------------------------------
 
   def test_list_issue_custom_fields_is_listed_in_read_only_mode
@@ -546,6 +610,12 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
     build_server(user).handle(
       { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: name, arguments: arguments } }
     )
+  end
+
+  def search_ids(user, arguments)
+    result = call_as(user, 'search_issues', arguments)[:result]
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    result[:structuredContent][:issues].pluck(:id)
   end
 
   def tools_list(server)

@@ -575,6 +575,20 @@ class McpControllerTest < Redmine::ControllerTest
     assert_includes json_body['result']['structuredContent']['journals'].pluck('id'), others.id
   end
 
+  def test_search_issues_notes_skip_others_private_notes_for_a_token_without_view_private_notes
+    Role.find(1).add_permission!(:view_private_notes)
+    Journal.create!(journalized: Issue.find(1), user: User.find(3), notes: 'Needle in a private note',
+                    private_notes: true)
+    call = rpc('tools/call', { 'name' => 'search_issues',
+                               'arguments' => { 'query' => 'needle in a private', 'search_notes' => true } })
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'view_issues view_project')
+    assert_not_includes json_body['result']['structuredContent']['issues'].pluck('id'), 1
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'view_issues view_project view_private_notes')
+    assert_includes json_body['result']['structuredContent']['issues'].pluck('id'), 1
+  end
+
   # Issue.visible ignores OAuth scopes, so add_issue_note must not let a token
   # without view_issues write to an issue it could not read.
   def test_add_issue_note_refuses_a_token_without_view_issues
