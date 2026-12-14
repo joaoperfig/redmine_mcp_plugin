@@ -4,20 +4,24 @@ require File.expand_path('../test_helper', __dir__)
 require 'tmpdir'
 
 # Covers get_attachment at the HTTP boundary: images come back as image blocks
-# typed by their bytes, text as text blocks paged by characters, everything else
-# is refused with the download URL, and every unavailable attachment reads the
-# same. Attachments on wiki pages are served like those on issues, each under
-# its container's own permission, OAuth scopes included, and get_wiki_page
-# lists a page's attachments.
+# typed and sized from their bytes, text as text blocks paged by characters,
+# everything else is refused with the download URL, and every unavailable
+# attachment reads the same. Each core container is served under its own view
+# permission, OAuth scopes included, and get_wiki_page lists a page's
+# attachments.
 class GetAttachmentToolTest < Redmine::ControllerTest
   tests McpController
   fixtures :projects, :users, :email_addresses, :roles, :members, :member_roles,
            :issues, :issue_statuses, :trackers, :enumerations, :enabled_modules,
-           :attachments, :wikis, :wiki_pages, :wiki_contents
+           :attachments, :wikis, :wiki_pages, :wiki_contents, :documents
 
   # Fixture attachments with a real file on disk: 16 is a PNG on private issue
-  # 14, 14 a UTF-8 diff on issue 3, 4 source.rb on issue 2, 5 a Latin-1 diff,
-  # 6 a zip, and 23 a PDF on a wiki page of ecookbook.
+  # 14, 14 a UTF-8 diff on issue 3, 4 source.rb on issue 2, 5 a Latin-1 diff, 6
+  # a zip, and 23 a PDF on a wiki page of ecookbook. 24, a WebP on the same
+  # page, has no file.
+  FIXTURE_PNG = { disk_directory: '2010/11', disk_filename: '101123161450_testfile_1.png',
+                  content_type: 'image/png', filesize: 2654 }.freeze
+
   def setup
     Setting.rest_api_enabled = '1'
     Setting.plugin_redmine_mcp_plugin = RedmineMcpPlugin::Settings::DEFAULTS.merge('enabled' => '1')
@@ -32,18 +36,19 @@ class GetAttachmentToolTest < Redmine::ControllerTest
     User.current = nil
   end
 
-  def test_a_png_is_returned_as_an_image_block
+  def test_a_png_is_returned_as_an_image_block_without_structured_content
     result = get_attachment({ 'attachment_id' => 16 }, api_key_headers(User.find(1)))
 
     assert_not result['isError']
     image = block(result, 'image')
     assert_equal 'image/png', image['mimeType']
     assert_equal File.binread(Attachment.find(16).diskfile), Base64.strict_decode64(image['data'])
-    payload = result['structuredContent']
-    assert_equal 16, payload['id']
-    assert_equal 'image', payload['returned_as']
-    assert_equal({ 'type' => 'Issue', 'id' => 14 }, payload['container'])
-    assert_not payload.key?('data'), 'the bytes travel only in the image block'
+    assert_not result.key?('structuredContent'), 'the image must not be separable from its metadata'
+    metadata = meta(result)
+    assert_equal 16, metadata['id']
+    assert_equal 'image', metadata['returned_as']
+    assert_equal({ 'type' => 'Issue', 'id' => 14 }, metadata['container'])
+    assert metadata['width'].positive? && metadata['height'].positive?
   end
 
   def test_the_image_type_comes_from_the_bytes_not_the_stored_type
@@ -54,26 +59,63 @@ class GetAttachmentToolTest < Redmine::ControllerTest
     assert_equal 'image/png', block(result, 'image')['mimeType']
   end
 
-  def test_jpeg_gif_and_webp_are_recognized_by_their_signature
-    { "\xFF\xD8\xFF\xE0".b => 'image/jpeg', 'GIF89a'.b => 'image/gif',
-      "RIFF\x00\x00\x00\x00WEBPVP8 ".b => 'image/webp' }.each do |signature, mime|
-      with_attachment_file(4, signature + ('x' * 32), filename: 'picture.bin', content_type: nil) do
+  def test_jpeg_gif_and_webp_sizes_are_read_from_their_headers
+    images = [[jpeg(640, 480), 'image/jpeg', [640, 480]],
+              [gif(320, 200), 'image/gif', [320, 200]],
+              [webp(7000, 3), 'image/webp', [7000, 3]]]
+
+    images.each do |bytes, mime, size|
+      with_attachment_file(4, bytes, filename: 'picture.bin', content_type: nil) do
         result = get_attachment({ 'attachment_id' => 4 }, api_key_headers(User.find(2)))
 
         assert_equal mime, block(result, 'image')['mimeType']
+        assert_equal size, [meta(result)['width'], meta(result)['height']]
       end
     end
   end
 
+  def test_images_over_8000_pixels_on_a_side_are_refused
+    wide_png = File.binread(Attachment.find(16).diskfile)
+    wide_png[16, 4] = [9000].pack('N')
+
+    [wide_png, gif(100, 8001)].each do |bytes|
+      with_attachment_file(4, bytes, filename: 'picture.bin', content_type: nil) do
+        text = refusal(get_attachment({ 'attachment_id' => 4 }, api_key_headers(User.find(2))))
+
+        assert_includes text, '8000-pixel limit'
+      end
+    end
+  end
+
+  def test_a_damaged_image_header_is_refused
+    with_attachment_file(4, 'GIF89a'.b, filename: 'picture.gif', content_type: 'image/gif') do
+      text = refusal(get_attachment({ 'attachment_id' => 4 }, api_key_headers(User.find(2))))
+
+      assert_includes text, 'damaged or unsupported image/gif image'
+    end
+  end
+
   def test_an_image_on_a_wiki_page_is_returned
-    point_wiki_attachment_at_the_png
+    Attachment.find(23).update_columns(FIXTURE_PNG.merge(filename: 'diagram.png'))
 
     result = get_attachment({ 'attachment_id' => 23 }, api_key_headers(User.find(2)))
 
     assert_not result['isError'], result['content'].first['text']
     assert_equal 'image/png', block(result, 'image')['mimeType']
-    assert_equal 'WikiPage', result['structuredContent']['container']['type']
-    assert_equal 'ecookbook', result['structuredContent']['project']
+    assert_equal 'WikiPage', meta(result)['container']['type']
+    assert_equal 'ecookbook', meta(result)['project']
+  end
+
+  def test_files_on_documents_and_project_files_are_returned
+    # Attachment 2 is on document 1 and attachment 8 among ecookbook's files.
+    { 2 => 'Document', 8 => 'Project' }.each do |id, container|
+      Attachment.find(id).update_columns(FIXTURE_PNG.merge(filename: 'diagram.png'))
+
+      result = get_attachment({ 'attachment_id' => id }, api_key_headers(User.find(1)))
+
+      assert_not result['isError'], result['content'].first['text']
+      assert_equal container, meta(result)['container']['type']
+    end
   end
 
   def test_text_is_returned_as_a_text_block
@@ -82,10 +124,10 @@ class GetAttachmentToolTest < Redmine::ControllerTest
     assert_not result['isError']
     text = File.binread(Attachment.find(14).diskfile).force_encoding('UTF-8')
     assert_equal text, block(result, 'text')['text']
-    payload = result['structuredContent']
-    assert_equal 'text', payload['returned_as']
-    assert_equal text.length, payload['total_chars']
-    assert_not payload['has_more']
+    metadata = meta(result)
+    assert_equal 'text', metadata['returned_as']
+    assert_equal text.length, metadata['total_chars']
+    assert_not metadata['has_more']
   end
 
   def test_source_code_is_text_by_its_file_name
@@ -96,6 +138,14 @@ class GetAttachmentToolTest < Redmine::ControllerTest
     assert_includes block(result, 'text')['text'], 'frozen_string_literal'
   end
 
+  def test_a_byte_order_mark_is_dropped
+    with_attachment_file(4, "#{[0xFEFF].pack('U')}hello", filename: 'note.txt', content_type: 'text/plain') do
+      result = get_attachment({ 'attachment_id' => 4 }, api_key_headers(User.find(2)))
+
+      assert_equal 'hello', block(result, 'text')['text']
+    end
+  end
+
   def test_long_text_is_paged_by_characters
     page = RedmineMcpPlugin::Tools::GetAttachment::TEXT_PAGE_CHARS
     content = "#{'a' * (page - 2)}éétail"
@@ -103,69 +153,81 @@ class GetAttachmentToolTest < Redmine::ControllerTest
     with_attachment_file(4, content, filename: 'big.log', content_type: 'text/plain') do
       first = get_attachment({ 'attachment_id' => 4 }, api_key_headers(User.find(2)))
       assert_equal "#{'a' * (page - 2)}éé", block(first, 'text')['text']
-      assert first['structuredContent']['has_more']
-      assert_equal page + 4, first['structuredContent']['total_chars']
+      assert meta(first)['has_more']
+      assert_equal page + 4, meta(first)['total_chars']
 
       rest = get_attachment({ 'attachment_id' => 4, 'offset' => page }, api_key_headers(User.find(2)))
       assert_equal 'tail', block(rest, 'text')['text']
-      assert_not rest['structuredContent']['has_more']
+      assert_not meta(rest)['has_more']
     end
+  end
+
+  def test_an_offset_past_the_end_returns_an_empty_page
+    result = get_attachment({ 'attachment_id' => 14, 'offset' => 10**20 }, api_key_headers(User.find(2)))
+
+    assert_not result['isError'], result['content'].first['text']
+    assert_equal 1, result['content'].size, 'an empty page has no text block'
+    assert_equal 0, meta(result)['returned_chars']
+    assert_not meta(result)['has_more']
   end
 
   def test_other_types_are_refused_with_the_download_url
     [[6, 'application/zip'], [23, 'application/pdf']].each do |id, type|
-      result = get_attachment({ 'attachment_id' => id }, api_key_headers(User.find(2)))
+      text = refusal(get_attachment({ 'attachment_id' => id }, api_key_headers(User.find(2))))
 
-      assert result['isError']
-      assert_includes result['content'].first['text'], type
-      assert_includes result['content'].first['text'], "/attachments/download/#{id}/"
+      assert_includes text, "of type #{type}"
+      assert_includes text, "/attachments/download/#{id}/"
     end
   end
 
   def test_text_that_is_not_utf8_is_refused
-    result = get_attachment({ 'attachment_id' => 5 }, api_key_headers(User.find(2)))
+    text = refusal(get_attachment({ 'attachment_id' => 5 }, api_key_headers(User.find(2))))
 
-    assert result['isError']
-    assert_includes result['content'].first['text'], 'text/x-diff'
+    assert_includes text, 'is not plain UTF-8 text'
   end
 
-  def test_svg_and_html_are_never_returned
+  def test_files_typed_or_named_as_html_or_svg_are_never_returned
     Attachment.find(14).update_columns(content_type: 'text/html')
-    assert get_attachment({ 'attachment_id' => 14 }, api_key_headers(User.find(2)))['isError']
+    assert_includes refusal(get_attachment({ 'attachment_id' => 14 }, api_key_headers(User.find(2)))),
+                    'HTML or SVG'
 
-    Attachment.find(14).update_columns(content_type: 'text/plain', filename: 'notes.html')
-    assert get_attachment({ 'attachment_id' => 14 }, api_key_headers(User.find(2)))['isError']
+    Attachment.find(14).update_columns(content_type: 'text/plain', filename: 'notes.xhtml')
+    assert_includes refusal(get_attachment({ 'attachment_id' => 14 }, api_key_headers(User.find(2)))),
+                    'HTML or SVG'
 
     Attachment.find(16).update_columns(content_type: 'image/svg+xml')
-    assert get_attachment({ 'attachment_id' => 16 }, api_key_headers(User.find(1)))['isError']
+    assert_includes refusal(get_attachment({ 'attachment_id' => 16 }, api_key_headers(User.find(1)))),
+                    'HTML or SVG'
   end
 
   def test_files_over_the_limits_are_refused
     max_read = RedmineMcpPlugin::Resources::MAX_READ_BYTES
     Attachment.find(14).update_columns(filesize: max_read + 1)
-    result = get_attachment({ 'attachment_id' => 14 }, api_key_headers(User.find(2)))
-    assert result['isError']
-    assert_includes result['content'].first['text'], "#{max_read}-byte limit"
+    text = refusal(get_attachment({ 'attachment_id' => 14 }, api_key_headers(User.find(2))))
+    assert_includes text, "#{max_read}-byte limit"
 
     max_image = RedmineMcpPlugin::Tools::GetAttachment::MAX_IMAGE_BYTES
     Attachment.find(16).update_columns(filesize: max_image + 1)
-    result = get_attachment({ 'attachment_id' => 16 }, api_key_headers(User.find(1)))
-    assert result['isError']
-    assert_includes result['content'].first['text'], "#{max_image}-byte limit"
-    assert_includes result['content'].first['text'], '/attachments/download/16/'
+    text = refusal(get_attachment({ 'attachment_id' => 16 }, api_key_headers(User.find(1))))
+    assert_includes text, "#{max_image}-byte limit"
+    assert_includes text, '/attachments/download/16/'
   end
 
-  def test_missing_invisible_and_unattached_attachments_read_the_same
+  def test_every_unavailable_attachment_reads_the_same
     # Attachment 7 is on issue 4 in the private onlinestore project, which user
-    # 7 is not a member of.
-    missing = get_attachment({ 'attachment_id' => 999_999 }, api_key_headers(User.find(7)))
-    invisible = get_attachment({ 'attachment_id' => 7 }, api_key_headers(User.find(7)))
+    # 7 is not a member of; attachment 24 has no file on disk.
+    results = [
+      get_attachment({ 'attachment_id' => 999_999 }, api_key_headers(User.find(7))),
+      get_attachment({ 'attachment_id' => 7 }, api_key_headers(User.find(7))),
+      get_attachment({ 'attachment_id' => 24 }, api_key_headers(User.find(2)))
+    ]
+    Attachment.find(14).update_columns(container_type: 'NoSuchPluginContainer')
+    results << get_attachment({ 'attachment_id' => 14 }, api_key_headers(User.find(2)))
     Attachment.find(4).update_columns(container_id: nil, container_type: nil)
-    unattached = get_attachment({ 'attachment_id' => 4 }, api_key_headers(User.find(2)))
+    results << get_attachment({ 'attachment_id' => 4 }, api_key_headers(User.find(2)))
 
-    [missing, invisible, unattached].each { |result| assert result['isError'] }
-    messages = [missing, invisible, unattached].map { |result| result['content'].first['text'].sub(/\d+/, 'N') }
-    assert_equal 1, messages.uniq.size, messages.inspect
+    messages = results.map { |result| refusal(result).sub(/\d+/, 'N') }
+    assert_equal ['No visible attachment with id N'], messages.uniq
   end
 
   def test_it_is_listed_as_a_read_tool_in_read_only_mode
@@ -187,12 +249,10 @@ class GetAttachmentToolTest < Redmine::ControllerTest
   def test_oauth_scopes_apply_per_container
     # A wiki-only token passes the gate through the view_wiki_pages alternative
     # but still cannot read an issue's attachment.
-    point_wiki_attachment_at_the_png
+    Attachment.find(23).update_columns(FIXTURE_PNG.merge(filename: 'diagram.png'))
     headers = oauth_headers(User.find(2), scopes: 'view_wiki_pages')
 
-    issue_result = get_attachment({ 'attachment_id' => 14 }, headers)
-    assert issue_result['isError']
-    assert_includes issue_result['content'].first['text'], 'No visible attachment'
+    assert_includes refusal(get_attachment({ 'attachment_id' => 14 }, headers)), 'No visible attachment'
 
     wiki_result = get_attachment({ 'attachment_id' => 23 }, headers)
     assert_not wiki_result['isError'], wiki_result['content'].first['text']
@@ -239,6 +299,11 @@ class GetAttachmentToolTest < Redmine::ControllerTest
     json_body['result']
   end
 
+  # The metadata in the leading JSON text block.
+  def meta(result)
+    JSON.parse(result['content'].first['text'])
+  end
+
   # The content block of +type+ after the JSON metadata block.
   def block(result, type)
     blocks = result['content'].drop(1).select { |entry| entry['type'] == type }
@@ -246,10 +311,23 @@ class GetAttachmentToolTest < Redmine::ControllerTest
     blocks.first
   end
 
-  # Attachment 23 is a PDF on a wiki page; point it at the fixture PNG.
-  def point_wiki_attachment_at_the_png
-    Attachment.find(23).update_columns(disk_directory: '2010/11', disk_filename: '101123161450_testfile_1.png',
-                                       filename: 'diagram.png', content_type: 'image/png', filesize: 2654)
+  def refusal(result)
+    assert result['isError'], 'expected a refusal'
+    result['content'].first['text']
+  end
+
+  # Minimal headers carrying a size, enough for the tool to read it.
+  def jpeg(width, height)
+    "\xFF\xD8\xFF\xE0\x00\x10".b + ('J' * 14) + "\xFF\xC0\x00\x11\x08".b + [height, width].pack('nn') + ("\0" * 10)
+  end
+
+  def gif(width, height)
+    'GIF89a'.b + [width, height].pack('vv') + ("\0" * 16)
+  end
+
+  def webp(width, height)
+    'RIFF'.b + [0].pack('V') + 'WEBPVP8X' + [10].pack('V') + ("\0" * 4) +
+      [(width - 1) & 0xFFFF, (width - 1) >> 16, (height - 1) & 0xFFFF, (height - 1) >> 16].pack('vCvC')
   end
 
   # Serves +content+ as attachment +id+ from a temporary storage directory.

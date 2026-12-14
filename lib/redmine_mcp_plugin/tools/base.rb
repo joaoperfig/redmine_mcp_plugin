@@ -309,16 +309,16 @@ module RedmineMcpPlugin
 
       # Applies the administrator's ceiling and clamps to one in case a tool's
       # schema omits its minimum, preventing invalid limits from reaching Rails.
-      def limit_for(arguments)
-        requested = arguments['limit'].presence&.to_i
+      def limit_for(arguments, key = 'limit')
+        requested = arguments[key].presence&.to_i
         return Settings.max_results if requested.nil?
 
         [[requested, 1].max, Settings.max_results].min
       end
 
       # Clamps to zero when a tool's schema omits the offset minimum.
-      def offset_for(arguments)
-        [arguments['offset'].presence&.to_i || 0, 0].max
+      def offset_for(arguments, key = 'offset')
+        [arguments[key].presence&.to_i || 0, 0].max
       end
 
       # Uses one pagination envelope so capped result sets remain reachable.
@@ -335,21 +335,14 @@ module RedmineMcpPlugin
       # One pagination envelope of attachment metadata, so a record with many
       # attachments cannot dump an unbounded list into the model's context. The
       # attachments-specific offset/limit keep this page independent of any other
-      # include, and the limit is clamped by the administrator's result cap.
+      # include, and the limit is clamped by the administrator's result cap. The
+      # offset is clamped before slicing so a huge one cannot overflow Array#slice.
       def attachments_page(container, arguments)
         visible = container.attachments.select { |attachment| attachment.visible?(user) }
-        offset  = [arguments['attachments_offset'].presence&.to_i || 0, 0].max
-        rows    = (visible.slice(offset, attachments_limit(arguments)) || []).map do |attachment|
-          attachment_metadata(attachment)
-        end
+        offset  = offset_for(arguments, 'attachments_offset')
+        page    = visible.slice([offset, visible.size].min, limit_for(arguments, 'attachments_limit'))
+        rows    = page.map { |attachment| attachment_metadata(attachment) }
         paged(total: visible.size, offset: offset, key: :items, rows: rows)
-      end
-
-      def attachments_limit(arguments)
-        requested = arguments['attachments_limit'].presence&.to_i
-        return Settings.max_results if requested.nil?
-
-        [[requested, 1].max, Settings.max_results].min
       end
 
       # Metadata only; get_attachment returns the content. The human_download_url

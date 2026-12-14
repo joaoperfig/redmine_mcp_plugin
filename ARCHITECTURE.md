@@ -235,16 +235,20 @@ client-fetchable resource.
 Most clients never let the model read a resource on its own, so the read tool
 [`get_attachment`](lib/redmine_mcp_plugin/tools/get_attachment.rb) also returns
 attachment content, by attachment id, to the model directly; `get_issue` and
-`get_wiki_page` list the ids with `include_attachments`. It serves any
-container, not only issues: `Attachment#visible?` applies the container's own view
-permission through `User#allowed_to?`, so OAuth scopes narrow it, and the tool's
+`get_wiki_page` list the ids with `include_attachments`. It serves the core
+containers (issues, wiki pages, documents, projects, versions, news, and messages),
+whose `Attachment#visible?` applies the container's own view permission through
+`User#allowed_to?`, so OAuth scopes narrow it. Another plugin's container is
+refused, because its visibility rule may ignore OAuth scopes. The tool's
 `view_issues` permission with its `view_wiki_pages` alternative only decides who
-sees the tool. Absent, invisible, unattached, and unreadable attachments get the
-same error. PNG, JPEG, GIF, and WebP files, recognized by their bytes rather than
-the stored type, return as an `image` block, up to 3.75 MiB so the base64 stays
-within the 5 MiB per image that model APIs accept. UTF-8 text returns as a `text`
-block, 100,000 characters per call, paged by `offset`. HTML and SVG, by stored type,
-file-name type, or extension, and every other type are refused with the
+sees the tool. Absent, invisible, unreadable, unattached, and non-core-container
+attachments get the same error. PNG, JPEG, GIF, and WebP files, recognized by their
+bytes rather than the stored type, return as an `image` block, up to 3.75 MiB so
+the base64 stays within the 5 MiB per image that model APIs accept, and up to 8000
+pixels on a side, read from the image header. UTF-8 text returns as a `text` block,
+100,000 characters per call, paged by `offset`. The result carries no structured
+content, so a client cannot pass the model the metadata without the content. Files
+typed or named as HTML or SVG, and every other type, are refused with the
 `human_download_url`. Nothing over the 5 MiB read cap is read.
 
 [`McpServer.build`](lib/redmine_mcp_plugin/mcp_server.rb) mounts the template and

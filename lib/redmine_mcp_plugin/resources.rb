@@ -7,10 +7,10 @@ module RedmineMcpPlugin
   # issue attachment's bytes, addressed by the dynamic URI template below. The
   # client or user decides whether an attachment enters context: `get_issue`
   # surfaces attachment metadata and `resource_link` blocks, and the bytes are
-  # delivered here through `resources/read`. The `get_attachment` tool returns
-  # images and text to the model directly, under its own limits; this resource
-  # keeps returning any type, as a blob. The `https://` download URL is a manual
-  # fallback, never advertised as a client-fetchable MCP resource.
+  # delivered here through `resources/read`, any type and as a blob when it is
+  # not safe text. The model reads images and text itself through the
+  # `get_attachment` tool. The `https://` download URL is a manual fallback,
+  # never advertised as a client-fetchable MCP resource.
   #
   # Mirrors Tools' Registry and Prompts: exposure is an explicit surface, kept
   # out of the tool and prompt registries so a resource cannot be mistaken for
@@ -107,7 +107,7 @@ module RedmineMcpPlugin
       # A plain https URL a user already authenticated to Redmine can open in a
       # browser. It carries no credential and is never advertised as a
       # client-fetchable MCP resource; it is the manual fallback surfaced in
-      # issue metadata and in the too-large error. Built from the administrator's
+      # attachment metadata and in refusals. Built from the administrator's
       # configured host, like Redmine's own mail notifications, because a tool or
       # resource read runs without an HTTP request context.
       def download_url(attachment)
@@ -115,8 +115,7 @@ module RedmineMcpPlugin
           "#{attachment.id}/#{ERB::Util.url_encode(attachment.filename)}"
       end
 
-      # Whether +mime+ is a type that is safe to return as text. Shared with the
-      # get_attachment tool so both surfaces agree on what is text.
+      # Whether +mime+ names a type that is safe to return as text.
       def textual?(mime)
         normalized = normalize(mime)
         return false if normalized.nil? || ACTIVE_MEDIA_TYPES.include?(normalized)

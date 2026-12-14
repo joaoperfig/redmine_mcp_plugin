@@ -303,19 +303,20 @@ back to the default. Prompt bodies are stored as entered and cannot be blank.
 
 `get_attachment` returns one attachment's content to the model, by attachment
 id (from `get_issue` or `get_wiki_page` with `include_attachments: true`). It
-works for files on issues, wiki pages, documents and other places, as long as
-the user can see them in Redmine.
+works for files on issues, wiki pages, documents, project files, versions, news
+and forum messages, as long as the user can see them in Redmine. Files on
+containers added by other plugins are not returned.
 
 - PNG, JPEG, GIF and WebP images are returned as images, which clients pass to
   the model as pictures. The type is read from the file itself. Images over
-  3.75 MiB are refused, which keeps them within the 5 MiB per image that model
-  APIs accept.
+  3.75 MiB or over 8000 pixels on a side are refused, which keeps them within
+  what model APIs accept.
 - UTF-8 text, including source code and logs, is returned as text, 100,000
   characters per call. `has_more` and `total_chars` tell the model to call again
   with `offset` for the rest.
-- HTML and SVG are never returned, and neither are other types such as PDF or
-  Office files. These are refused with the attachment's `human_download_url`,
-  as are files over 5 MiB.
+- Files typed or named as HTML or SVG are never returned, and neither are other
+  types such as PDF or Office files. These are refused with the attachment's
+  `human_download_url`, as are files over 5 MiB.
 
 OAuth tokens need the scope for the attachment's container, such as
 `view_issues` for an issue's files or `view_wiki_pages` for a wiki page's.
