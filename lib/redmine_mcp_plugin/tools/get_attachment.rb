@@ -188,11 +188,15 @@ module RedmineMcpPlugin
       end
 
       # Redmine treats any file its syntax highlighter recognizes as text, so
-      # source code and logs count even when stored with a generic type.
+      # source code counts even when stored with a generic type. As in Redmine's
+      # own attachment view, media and PDFs are not text, though newer
+      # highlighters have lexers for some of them.
       def textual?(attachment)
-        Resources.textual?(attachment.content_type) ||
-          Resources.textual?(Redmine::MimeType.of(attachment.filename)) ||
-          attachment.is_text?
+        return true if Resources.textual?(attachment.content_type) ||
+                       Resources.textual?(Redmine::MimeType.of(attachment.filename))
+
+        attachment.is_text? &&
+          !(attachment.is_image? || attachment.is_pdf? || attachment.is_video? || attachment.is_audio?)
       end
 
       def utf8_text(attachment)
