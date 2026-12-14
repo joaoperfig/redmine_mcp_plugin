@@ -7,7 +7,8 @@ require 'tmpdir'
 # typed by their bytes, text as text blocks paged by characters, everything else
 # is refused with the download URL, and every unavailable attachment reads the
 # same. Attachments on wiki pages are served like those on issues, each under
-# its container's own permission, OAuth scopes included.
+# its container's own permission, OAuth scopes included, and get_wiki_page
+# lists a page's attachments.
 class GetAttachmentToolTest < Redmine::ControllerTest
   tests McpController
   fixtures :projects, :users, :email_addresses, :roles, :members, :member_roles,
@@ -198,10 +199,42 @@ class GetAttachmentToolTest < Redmine::ControllerTest
     assert_equal 'image/png', block(wiki_result, 'image')['mimeType']
   end
 
+  # Wiki page 1 of ecookbook holds attachments 23 and 24.
+  def test_get_wiki_page_lists_its_attachments_on_request
+    wiki_page = { 'project' => 'ecookbook', 'title' => 'CookBook_documentation' }
+
+    plain = call_tool('get_wiki_page', wiki_page, api_key_headers(User.find(2)))['structuredContent']
+    assert_equal 2, plain['attachments_count']
+    assert_not plain.key?('attachments')
+
+    listed = call_tool('get_wiki_page', wiki_page.merge('include_attachments' => true),
+                       api_key_headers(User.find(2)))['structuredContent']['attachments']
+    assert_equal [23, 24], listed['items'].pluck('id').sort
+    item = listed['items'].find { |entry| entry['id'] == 23 }
+    assert_equal 'ecookbook-gantt.pdf', item['filename']
+    assert_includes item['human_download_url'], '/attachments/download/23/'
+    assert_not item.key?('resource_uri'), 'only issue attachments have a resource URI'
+  end
+
+  def test_get_wiki_page_attachments_are_paginated
+    arguments = { 'project' => 'ecookbook', 'title' => 'CookBook_documentation',
+                  'include_attachments' => true, 'attachments_limit' => 1 }
+
+    page = call_tool('get_wiki_page', arguments, api_key_headers(User.find(2)))['structuredContent']['attachments']
+
+    assert_equal 2, page['total_count']
+    assert_equal 1, page['items'].size
+    assert page['has_more']
+  end
+
   private
 
   def get_attachment(arguments, headers)
-    post_mcp rpc('tools/call', { 'name' => 'get_attachment', 'arguments' => arguments }), headers
+    call_tool('get_attachment', arguments, headers)
+  end
+
+  def call_tool(name, arguments, headers)
+    post_mcp rpc('tools/call', { 'name' => name, 'arguments' => arguments }), headers
     assert_response :success
     json_body['result']
   end

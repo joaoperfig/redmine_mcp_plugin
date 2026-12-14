@@ -332,6 +332,42 @@ module RedmineMcpPlugin
         }
       end
 
+      # One pagination envelope of attachment metadata, so a record with many
+      # attachments cannot dump an unbounded list into the model's context. The
+      # attachments-specific offset/limit keep this page independent of any other
+      # include, and the limit is clamped by the administrator's result cap.
+      def attachments_page(container, arguments)
+        visible = container.attachments.select { |attachment| attachment.visible?(user) }
+        offset  = [arguments['attachments_offset'].presence&.to_i || 0, 0].max
+        rows    = (visible.slice(offset, attachments_limit(arguments)) || []).map do |attachment|
+          attachment_metadata(attachment)
+        end
+        paged(total: visible.size, offset: offset, key: :items, rows: rows)
+      end
+
+      def attachments_limit(arguments)
+        requested = arguments['attachments_limit'].presence&.to_i
+        return Settings.max_results if requested.nil?
+
+        [[requested, 1].max, Settings.max_results].min
+      end
+
+      # Metadata only; get_attachment returns the content. The human_download_url
+      # is a credential-free manual fallback for a user already signed in to
+      # Redmine, not a client-fetchable MCP resource.
+      def attachment_metadata(attachment)
+        {
+          id: attachment.id,
+          filename: attachment.filename,
+          filesize: attachment.filesize,
+          content_type: attachment.content_type.presence,
+          description: attachment.description.presence,
+          author: identity(attachment.author),
+          created_on: iso(attachment.created_on),
+          human_download_url: Resources.download_url(attachment)
+        }
+      end
+
       def fetch_project(identifier)
         raise ToolError, 'project is required' if identifier.blank?
 

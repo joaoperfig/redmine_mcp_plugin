@@ -22,8 +22,8 @@ module RedmineMcpPlugin
       description 'Fetch the content of one attachment by id. PNG, JPEG, GIF and WebP images are ' \
                   'returned as images you can see, and text files as text, up to 100000 characters ' \
                   'per call (pass offset for the rest). Other types, such as PDF or Office files, are ' \
-                  'refused with a download link. Get attachment ids from get_issue with ' \
-                  'include_attachments.'
+                  'refused with a download link. Get attachment ids from get_issue or ' \
+                  'get_wiki_page with include_attachments.'
       permission :view_issues
       permission_alternatives view_issues: %i[view_wiki_pages]
       input_schema(
@@ -159,18 +159,10 @@ module RedmineMcpPlugin
       end
 
       def metadata(attachment)
-        {
-          id: attachment.id,
-          filename: attachment.filename,
-          filesize: attachment.filesize,
-          content_type: attachment.content_type.presence,
-          description: attachment.description.presence,
-          author: identity(attachment.author),
-          created_on: iso(attachment.created_on),
+        attachment_metadata(attachment).merge(
           container: { type: attachment.container_type, id: attachment.container_id },
-          project: attachment.project&.identifier,
-          human_download_url: Resources.download_url(attachment)
-        }
+          project: attachment.project&.identifier
+        )
       end
     end
   end

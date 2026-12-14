@@ -164,7 +164,7 @@ to offer the tool to OAuth clients.
 | Projects | `list_projects`, `get_project` | `view_project` |
 | Issues | `search_issues` (filters include text, optionally in notes, status, assignee, tracker, version, author, category, dates, and custom fields marked as filters), `get_issue` | `view_issues`; notes search skips private notes without `view_private_notes` |
 | Attachments | `get_attachment` (images as images the model can see, UTF-8 text as text; see [Attachments](#attachments)) | `view_issues` or `view_wiki_pages` to use the tool; each attachment also needs its container's view permission, such as `view_issues` for an issue's files |
-| Wiki pages | `list_wiki_pages`, `get_wiki_page` | `view_wiki_pages` |
+| Wiki pages | `list_wiki_pages`, `get_wiki_page` (optionally with a paginated page of its attachments' metadata) | `view_wiki_pages` |
 | Metadata | `list_enumerations` (trackers and priorities), `list_statuses` (issue statuses, with whether each closes an issue) | None |
 | Versions | `list_versions` (a project's versions; optional `include_time_totals`) | `view_issues`; time totals also require `view_time_entries` |
 | Time entries | `list_time_entry_activities`, `list_time_entry_fields` | None; project-scoped results follow project visibility |
@@ -302,9 +302,9 @@ back to the default. Prompt bodies are stored as entered and cannot be blank.
 ## Attachments
 
 `get_attachment` returns one attachment's content to the model, by attachment
-id (from `get_issue` with `include_attachments: true`). It works for files on
-issues, wiki pages, documents and other places, as long as the user can see them
-in Redmine.
+id (from `get_issue` or `get_wiki_page` with `include_attachments: true`). It
+works for files on issues, wiki pages, documents and other places, as long as
+the user can see them in Redmine.
 
 - PNG, JPEG, GIF and WebP images are returned as images, which clients pass to
   the model as pictures. The type is read from the file itself. Images over

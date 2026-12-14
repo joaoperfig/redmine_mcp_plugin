@@ -175,42 +175,10 @@ module RedmineMcpPlugin
         end
       end
 
-      # One pagination envelope of attachment metadata, so an issue with many
-      # attachments cannot dump an unbounded list into the model's context. The
-      # attachments-specific offset/limit keep this page independent of any other
-      # include, and the limit is clamped by the administrator's result cap.
-      def attachments_page(issue, arguments)
-        visible = issue.attachments.select { |attachment| attachment.visible?(user) }
-        offset  = [arguments['attachments_offset'].presence&.to_i || 0, 0].max
-        limit   = attachments_limit(arguments)
-        rows    = (visible.slice(offset, limit) || []).map { |attachment| attachment_metadata(issue, attachment) }
-        paged(total: visible.size, offset: offset, key: :items, rows: rows)
-      end
-
-      def attachments_limit(arguments)
-        requested = arguments['attachments_limit'].presence&.to_i
-        return Settings.max_results if requested.nil?
-
-        [[requested, 1].max, Settings.max_results].min
-      end
-
-      # Metadata only; bytes are read through the attachment Resource, so each
-      # item carries its stable resource URI rather than content. The
-      # human_download_url is a credential-free manual fallback for a user already
-      # authenticated to Redmine -- not a client-fetchable MCP resource -- and is
-      # what the too-large resources/read error points back to.
-      def attachment_metadata(issue, attachment)
-        {
-          id: attachment.id,
-          filename: attachment.filename,
-          filesize: attachment.filesize,
-          content_type: attachment.content_type.presence,
-          description: attachment.description.presence,
-          author: identity(attachment.author),
-          created_on: iso(attachment.created_on),
-          resource_uri: "redmine://issues/#{issue.id}/attachments/#{attachment.id}",
-          human_download_url: RedmineMcpPlugin::Resources.download_url(attachment)
-        }
+      # Each issue attachment also carries its stable resource URI, for clients
+      # that read the bytes through the attachment Resource.
+      def attachment_metadata(attachment)
+        super.merge(resource_uri: "redmine://issues/#{attachment.container_id}/attachments/#{attachment.id}")
       end
 
       # A resource_link block per returned attachment, so a client with a

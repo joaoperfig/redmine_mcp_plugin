@@ -234,7 +234,8 @@ client-fetchable resource.
 
 Most clients never let the model read a resource on its own, so the read tool
 [`get_attachment`](lib/redmine_mcp_plugin/tools/get_attachment.rb) also returns
-attachment content, by attachment id, to the model directly. It serves any
+attachment content, by attachment id, to the model directly; `get_issue` and
+`get_wiki_page` list the ids with `include_attachments`. It serves any
 container, not only issues: `Attachment#visible?` applies the container's own view
 permission through `User#allowed_to?`, so OAuth scopes narrow it, and the tool's
 `view_issues` permission with its `view_wiki_pages` alternative only decides who
