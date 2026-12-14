@@ -23,7 +23,7 @@ module RedmineMcpPlugin
                                   'description' => 'Include watchers. Requires view_issue_watchers. Defaults to false.' },
           'include_attachments' => { 'type' => 'boolean',
                                      'description' => 'Include a paginated page of attachment metadata (not ' \
-                                                      'bytes). Defaults to false.' },
+                                                      'content; read one with get_attachment). Defaults to false.' },
           'attachments_offset' => { 'type' => 'integer', 'minimum' => 0,
                                     'description' => 'Attachments to skip when paging the include. Defaults to 0.' },
           'attachments_limit' => { 'type' => 'integer', 'minimum' => 1,

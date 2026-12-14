@@ -228,9 +228,23 @@ returns one bounded page of attachment metadata (its own `attachments_offset`/
 `attachments_limit`, the latter clamped by the result cap) rather than an unbounded
 list. It surfaces the same URI per attachment as both metadata (`resource_uri`) and
 a `resource_link` content block, so a client with a resource-selection UI picks the
-bytes without the model restating the URI. Bytes never travel in a tool response, and the
-credential-free `human_download_url` is only a manual browser fallback, never an
-advertised client-fetchable resource.
+bytes without the model restating the URI. The credential-free
+`human_download_url` is only a manual browser fallback, never an advertised
+client-fetchable resource.
+
+Most clients never let the model read a resource on its own, so the read tool
+[`get_attachment`](lib/redmine_mcp_plugin/tools/get_attachment.rb) also returns
+attachment content, by attachment id, to the model directly. It serves any
+container, not only issues: `Attachment#visible?` applies the container's own view
+permission through `User#allowed_to?`, so OAuth scopes narrow it, and the tool's
+`view_issues` permission with its `view_wiki_pages` alternative only decides who
+sees the tool. Absent, invisible, unattached, and unreadable attachments get the
+same error. PNG, JPEG, GIF, and WebP files, recognized by their bytes rather than
+the stored type, return as an `image` block, up to 3.75 MiB so the base64 stays
+within the 5 MiB per image that model APIs accept. UTF-8 text returns as a `text`
+block, 100,000 characters per call, paged by `offset`. HTML and SVG, by stored type,
+file-name type, or extension, and every other type are refused with the
+`human_download_url`. Nothing over the 5 MiB read cap is read.
 
 [`McpServer.build`](lib/redmine_mcp_plugin/mcp_server.rb) mounts the template and
 installs a `resources/read` handler that runs after authentication, so every read

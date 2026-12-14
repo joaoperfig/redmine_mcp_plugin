@@ -7,9 +7,10 @@ module RedmineMcpPlugin
   # issue attachment's bytes, addressed by the dynamic URI template below. The
   # client or user decides whether an attachment enters context: `get_issue`
   # surfaces attachment metadata and `resource_link` blocks, and the bytes are
-  # delivered here through `resources/read`. No attachment bytes are returned by a
-  # tool, and the `https://` download URL is a manual fallback, never advertised
-  # as a client-fetchable MCP resource.
+  # delivered here through `resources/read`. The `get_attachment` tool returns
+  # images and text to the model directly, under its own limits; this resource
+  # keeps returning any type, as a blob. The `https://` download URL is a manual
+  # fallback, never advertised as a client-fetchable MCP resource.
   #
   # Mirrors Tools' Registry and Prompts: exposure is an explicit surface, kept
   # out of the tool and prompt registries so a resource cannot be mistaken for
@@ -114,7 +115,24 @@ module RedmineMcpPlugin
           "#{attachment.id}/#{ERB::Util.url_encode(attachment.filename)}"
       end
 
+      # Whether +mime+ is a type that is safe to return as text. Shared with the
+      # get_attachment tool so both surfaces agree on what is text.
+      def textual?(mime)
+        normalized = normalize(mime)
+        return false if normalized.nil? || ACTIVE_MEDIA_TYPES.include?(normalized)
+
+        normalized.start_with?('text/') || normalized == 'application/json' || normalized.end_with?('+json')
+      end
+
+      def active_type?(mime)
+        ACTIVE_MEDIA_TYPES.include?(normalize(mime))
+      end
+
       private
+
+      def normalize(mime)
+        mime.to_s.split(';').first.to_s.strip.downcase.presence
+      end
 
       def parse_uri(uri)
         match = ATTACHMENT_URI_PATTERN.match(uri)
@@ -154,15 +172,6 @@ module RedmineMcpPlugin
         end
 
         { uri: uri, mimeType: mime || 'application/octet-stream', blob: Base64.strict_encode64(bytes) }
-      end
-
-      def textual?(mime)
-        return false if mime.nil?
-
-        normalized = mime.split(';').first.to_s.strip.downcase
-        return false if ACTIVE_MEDIA_TYPES.include?(normalized)
-
-        normalized.start_with?('text/') || normalized == 'application/json' || normalized.end_with?('+json')
       end
 
       def not_found!(uri)

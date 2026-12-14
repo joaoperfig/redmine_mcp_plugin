@@ -163,6 +163,7 @@ to offer the tool to OAuth clients.
 | Identity | `whoami` | None |
 | Projects | `list_projects`, `get_project` | `view_project` |
 | Issues | `search_issues` (filters include text, optionally in notes, status, assignee, tracker, version, author, category, dates, and custom fields marked as filters), `get_issue` | `view_issues`; notes search skips private notes without `view_private_notes` |
+| Attachments | `get_attachment` (images as images the model can see, UTF-8 text as text; see [Attachments](#attachments)) | `view_issues` or `view_wiki_pages` to use the tool; each attachment also needs its container's view permission, such as `view_issues` for an issue's files |
 | Wiki pages | `list_wiki_pages`, `get_wiki_page` | `view_wiki_pages` |
 | Metadata | `list_enumerations` (trackers and priorities), `list_statuses` (issue statuses, with whether each closes an issue) | None |
 | Versions | `list_versions` (a project's versions; optional `include_time_totals`) | `view_issues`; time totals also require `view_time_entries` |
@@ -297,6 +298,30 @@ The server instructions and tool description fields start with the built-in
 default. One left at its default stores nothing, so it keeps following the
 default when the plugin is updated; clearing it, or **Restore default**, goes
 back to the default. Prompt bodies are stored as entered and cannot be blank.
+
+## Attachments
+
+`get_attachment` returns one attachment's content to the model, by attachment
+id (from `get_issue` with `include_attachments: true`). It works for files on
+issues, wiki pages, documents and other places, as long as the user can see them
+in Redmine.
+
+- PNG, JPEG, GIF and WebP images are returned as images, which clients pass to
+  the model as pictures. The type is read from the file itself. Images over
+  3.75 MiB are refused, which keeps them within the 5 MiB per image that model
+  APIs accept.
+- UTF-8 text, including source code and logs, is returned as text, 100,000
+  characters per call. `has_more` and `total_chars` tell the model to call again
+  with `offset` for the rest.
+- HTML and SVG are never returned, and neither are other types such as PDF or
+  Office files. These are refused with the attachment's `human_download_url`,
+  as are files over 5 MiB.
+
+OAuth tokens need the scope for the attachment's container, such as
+`view_issues` for an issue's files or `view_wiki_pages` for a wiki page's.
+Files on documents, project files, news and forum messages need scopes a
+sign-in does not request, so OAuth clients cannot read them yet; API-key
+clients can, as the user's roles allow.
 
 ## Resources (issue attachments)
 
