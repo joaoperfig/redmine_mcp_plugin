@@ -11,7 +11,8 @@ module RedmineMcpPlugin
       input_schema(
         'type' => 'object',
         'properties' => {
-          'id' => { 'type' => 'integer', 'description' => 'Issue id.' },
+          'issue_id' => { 'type' => 'integer', 'description' => 'Issue id. Required.' },
+          'id' => { 'type' => 'integer', 'description' => 'Deprecated alias for issue_id.' },
           'include_journals' => { 'type' => 'boolean',
                                   'description' => 'Include notes and change history. Defaults to true.' },
           'include_relations' => { 'type' => 'boolean',
@@ -31,7 +32,8 @@ module RedmineMcpPlugin
                                      'description' => 'Include spent and total spent hours. Requires ' \
                                                       'view_time_entries. Defaults to false.' }
         },
-        'required' => %w[id],
+        # issue_id is not listed as required so that callers still sending the
+        # old id argument keep working; #perform enforces one of the two.
         'additionalProperties' => false
       )
 
@@ -48,8 +50,11 @@ module RedmineMcpPlugin
       private
 
       def perform(arguments)
-        issue = Issue.visible(user).find_by(id: arguments['id'].to_i)
-        raise ToolError, "No visible issue with id #{arguments['id'].inspect}" if issue.nil?
+        issue_id = arguments['issue_id'] || arguments['id']
+        raise ToolError, 'issue_id is required' if issue_id.nil?
+
+        issue = Issue.visible(user).find_by(id: issue_id.to_i)
+        raise ToolError, "No visible issue with id #{issue_id.inspect}" if issue.nil?
 
         authorize!(:view_issues, issue.project)
 
@@ -77,7 +82,7 @@ module RedmineMcpPlugin
           closed_on: iso(issue.closed_on),
           # Unconditional, so a caller knows whether to page the metadata include.
           attachments_count: issue.attachments.size,
-          custom_fields: visible_custom_fields(issue)
+          custom_fields: IssueFields.visible_custom_fields(issue, user)
         }
 
         payload[:journals]    = journals_for(issue) if arguments.fetch('include_journals', true)
@@ -105,14 +110,6 @@ module RedmineMcpPlugin
         return nil if status.nil?
 
         { id: status.id, name: status.name, is_closed: status.is_closed? }
-      end
-
-      # Issue#visible_custom_field_values applies per-field role visibility.
-      # Reading custom_field_values directly would leak fields core hides.
-      def visible_custom_fields(issue)
-        issue.visible_custom_field_values.map do |value|
-          { id: value.custom_field_id, name: value.custom_field.name, value: value.value }
-        end
       end
 
       # Journal#notes can be private (private_notes), and core gates that on

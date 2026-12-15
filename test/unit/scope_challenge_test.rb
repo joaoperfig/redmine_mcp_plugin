@@ -52,6 +52,7 @@ class RedmineMcpPluginScopeChallengeTest < ActiveSupport::TestCase
     refute Challenge::CORRELATED_SCOPES.key?(:view_private_notes)
     refute Challenge::CORRELATED_SCOPES.key?(:set_notes_private)
     refute Challenge::CORRELATED_SCOPES.key?(:edit_own_issue_notes)
+    refute Challenge::CORRELATED_SCOPES.key?(:edit_issues)
     refute Challenge::CORRELATED_SCOPES.key?(:edit_wiki_pages)
     refute Challenge::CORRELATED_SCOPES.key?(:admin)
   end
@@ -131,8 +132,10 @@ class RedmineMcpPluginScopeChallengeTest < ActiveSupport::TestCase
     with_mcp_settings('read_only' => '0') do
       assert_includes Challenge.offered_write_scopes, :log_time
       assert_includes Challenge.offered_write_scopes, :edit_own_issue_notes
+      assert_includes Challenge.offered_write_scopes, :edit_issues
       assert_not_includes Challenge.initial_scopes, 'log_time'
       assert_not_includes Challenge.initial_scopes, 'edit_own_issue_notes'
+      assert_not_includes Challenge.initial_scopes, 'edit_issues'
     end
   end
 

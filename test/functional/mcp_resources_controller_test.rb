@@ -207,7 +207,7 @@ class McpResourcesControllerTest < Redmine::ControllerTest
 
   def test_get_issue_attachments_include_emits_resource_links_and_download_url
     post_mcp rpc('tools/call', { 'name' => 'get_issue',
-                                 'arguments' => { 'id' => 2, 'include_attachments' => true } }),
+                                 'arguments' => { 'issue_id' => 2, 'include_attachments' => true } }),
              api_key_headers(User.find(2))
 
     result = json_body['result']
@@ -225,7 +225,7 @@ class McpResourcesControllerTest < Redmine::ControllerTest
     # Issue 2 holds two visible attachments (4 and 10); a limit of one must leave
     # the rest reachable rather than silently truncated.
     post_mcp rpc('tools/call', { 'name' => 'get_issue',
-                                 'arguments' => { 'id' => 2, 'include_attachments' => true,
+                                 'arguments' => { 'issue_id' => 2, 'include_attachments' => true,
                                                   'attachments_limit' => 1 } }),
              api_key_headers(User.find(2))
 

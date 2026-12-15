@@ -305,6 +305,22 @@ class McpControllerTest < Redmine::ControllerTest
     )
   end
 
+  def test_issue_update_challenge_requests_the_edit_issues_scope
+    enable_mcp('read_only' => '0', 'sign_in_write_scopes' => %w[edit_issues])
+    oauth = oauth_headers(User.find(2), scopes: 'view_issues')
+
+    post_mcp rpc('tools/call', { 'name' => 'update_issue',
+                                 'arguments' => { 'issue_id' => 1, 'subject' => 'x' } }), oauth
+
+    assert_response :forbidden
+    assert_equal(
+      'Bearer error="insufficient_scope", scope="edit_issues", ' \
+      'resource_metadata="http://test.host/.well-known/oauth-protected-resource/mcp", ' \
+      'error_description="The access token lacks the scope required for this operation"',
+      response.headers['WWW-Authenticate']
+    )
+  end
+
   # An upgrade that registers log_time must not change what clients request at
   # sign-in: OAuth applications configured for the old set would refuse every
   # sign-in with invalid_scope. Until an administrator ticks log_time, tokens
@@ -367,7 +383,7 @@ class McpControllerTest < Redmine::ControllerTest
     oauth = oauth_headers(User.find(2), scopes: 'add_issue_notes')
 
     post_mcp rpc('tools/call', { 'name' => 'add_issue_note',
-                                 'arguments' => { 'id' => 1, 'notes' => 'Private', 'private' => true } }), oauth
+                                 'arguments' => { 'issue_id' => 1, 'notes' => 'Private', 'private' => true } }), oauth
 
     assert_response :forbidden
     assert_equal(
@@ -441,7 +457,7 @@ class McpControllerTest < Redmine::ControllerTest
     assert_not administrator.builtin_role.allowed_to?(:set_notes_private)
 
     post_mcp rpc('tools/call', { 'name' => 'add_issue_note',
-                                 'arguments' => { 'id' => 1, 'notes' => 'Private', 'private' => true } }),
+                                 'arguments' => { 'issue_id' => 1, 'notes' => 'Private', 'private' => true } }),
              oauth_headers(administrator, scopes: 'view_issues')
 
     assert_response :forbidden
@@ -453,7 +469,7 @@ class McpControllerTest < Redmine::ControllerTest
     )
 
     post_mcp rpc('tools/call', { 'name' => 'add_issue_note',
-                                 'arguments' => { 'id' => 1, 'notes' => 'Authorized', 'private' => true } }),
+                                 'arguments' => { 'issue_id' => 1, 'notes' => 'Authorized', 'private' => true } }),
              oauth_headers(administrator, scopes: 'admin')
     assert_response :success
     assert_not json_body.dig('result', 'isError')
@@ -505,7 +521,7 @@ class McpControllerTest < Redmine::ControllerTest
     secret = 'private-database-detail-/var/redmine'
     Issue.stubs(:visible).raises(StandardError, secret)
 
-    post_mcp rpc('tools/call', { 'name' => 'get_issue', 'arguments' => { 'id' => 1 } }),
+    post_mcp rpc('tools/call', { 'name' => 'get_issue', 'arguments' => { 'issue_id' => 1 } }),
              api_key_headers(User.find(2))
 
     assert_equal(-32_603, json_body.dig('error', 'code'))
@@ -526,7 +542,7 @@ class McpControllerTest < Redmine::ControllerTest
   def test_invisible_issue_is_reported_as_not_found
     issue = Issue.find(4)
     issue.update_columns(is_private: true)
-    post_mcp rpc('tools/call', { 'name' => 'get_issue', 'arguments' => { 'id' => issue.id } }),
+    post_mcp rpc('tools/call', { 'name' => 'get_issue', 'arguments' => { 'issue_id' => issue.id } }),
              api_key_headers(User.find(7))
     assert_response :success
     assert json_body['result']['isError']
@@ -540,6 +556,16 @@ class McpControllerTest < Redmine::ControllerTest
     returned = json_body['result']['structuredContent']['issues'].pluck('id')
     assert_equal returned.sort, Issue.visible(user).where(id: returned).pluck(:id).sort
     assert Issue.count > returned.size, 'fixture set should be larger than what one user can see'
+  end
+
+  # People come back as typed identities, the same shape get_issue uses.
+  def test_search_issues_returns_people_as_typed_identities
+    post_mcp rpc('tools/call', { 'name' => 'search_issues', 'arguments' => { 'status' => 'all' } }),
+             api_key_headers(User.find(2))
+
+    row = json_body['result']['structuredContent']['issues'].find { |issue| issue['id'] == 2 }
+    assert_equal({ 'id' => 2, 'name' => User.find(2).name, 'type' => 'User' }, row['author'])
+    assert_equal({ 'id' => 3, 'name' => User.find(3).name, 'type' => 'User' }, row['assigned_to'])
   end
 
   def test_list_users_respects_users_visibility
@@ -556,7 +582,7 @@ class McpControllerTest < Redmine::ControllerTest
     issue = Issue.find(1)
     others = Journal.create!(journalized: issue, user: User.find(3), notes: 'Private by other', private_notes: true)
     own = Journal.create!(journalized: issue, user: User.find(2), notes: 'Private by self', private_notes: true)
-    call = rpc('tools/call', { 'name' => 'get_issue', 'arguments' => { 'id' => issue.id } })
+    call = rpc('tools/call', { 'name' => 'get_issue', 'arguments' => { 'issue_id' => issue.id } })
 
     post_mcp call, oauth_headers(User.find(2), scopes: 'view_issues view_project')
     ids = json_body['result']['structuredContent']['journals'].pluck('id')
@@ -567,12 +593,26 @@ class McpControllerTest < Redmine::ControllerTest
     assert_includes json_body['result']['structuredContent']['journals'].pluck('id'), others.id
   end
 
+  def test_search_issues_notes_skip_others_private_notes_for_a_token_without_view_private_notes
+    Role.find(1).add_permission!(:view_private_notes)
+    Journal.create!(journalized: Issue.find(1), user: User.find(3), notes: 'Needle in a private note',
+                    private_notes: true)
+    call = rpc('tools/call', { 'name' => 'search_issues',
+                               'arguments' => { 'query' => 'needle in a private', 'search_notes' => true } })
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'view_issues view_project')
+    assert_not_includes json_body['result']['structuredContent']['issues'].pluck('id'), 1
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'view_issues view_project view_private_notes')
+    assert_includes json_body['result']['structuredContent']['issues'].pluck('id'), 1
+  end
+
   # Issue.visible ignores OAuth scopes, so add_issue_note must not let a token
   # without view_issues write to an issue it could not read.
   def test_add_issue_note_refuses_a_token_without_view_issues
     enable_mcp('read_only' => '0')
     issue = Issue.find(1)
-    call = rpc('tools/call', { 'name' => 'add_issue_note', 'arguments' => { 'id' => issue.id, 'notes' => 'Hi' } })
+    call = rpc('tools/call', { 'name' => 'add_issue_note', 'arguments' => { 'issue_id' => issue.id, 'notes' => 'Hi' } })
 
     assert_no_difference -> { issue.journals.count } do
       post_mcp call, oauth_headers(User.find(2), scopes: 'add_issue_notes')
@@ -604,6 +644,65 @@ class McpControllerTest < Redmine::ControllerTest
     assert_difference -> { TimeEntry.where(issue_id: issue.id).count }, 1 do
       post_mcp call, oauth_headers(User.find(2), scopes: 'view_issues log_time')
     end
+    assert_not json_body.dig('result', 'isError')
+  end
+
+  # Issue.visible ignores OAuth scopes, so update_issue must not let a token
+  # without view_issues edit an issue it could not read.
+  def test_update_issue_refuses_a_token_without_view_issues
+    enable_mcp('read_only' => '0')
+    issue = Issue.find(1)
+    original = issue.subject
+    call = rpc('tools/call', { 'name' => 'update_issue',
+                               'arguments' => { 'issue_id' => issue.id, 'subject' => 'MCP scoped edit' } })
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'edit_issues')
+    assert_response :success
+    assert json_body['result']['isError']
+    assert_match(/No visible issue/, json_body['result']['content'].first['text'])
+    assert_equal original, issue.reload.subject
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'view_issues edit_issues')
+    assert_not json_body.dig('result', 'isError')
+    assert_equal 'MCP scoped edit', issue.reload.subject
+  end
+
+  # A role that grants only edit_own_issues must be challenged for that scope:
+  # an edit_issues scope could never help it. The built-in Non member role
+  # also grants edit_issues in the fixtures, so it loses it too.
+  def test_update_issue_challenges_for_edit_own_issues_when_the_role_grants_only_that
+    enable_mcp('read_only' => '0', 'sign_in_write_scopes' => %w[edit_own_issues])
+    Role.find(2).remove_permission!(:edit_issues)
+    Role.find(4).remove_permission!(:edit_issues)
+    Role.find(2).add_permission!(:edit_own_issues)
+    developer = User.find(3)
+    issue = Issue.find(3)
+    issue.update_column(:author_id, developer.id)
+    call = rpc('tools/call', { 'name' => 'update_issue',
+                               'arguments' => { 'issue_id' => issue.id, 'subject' => 'Own scoped edit' } })
+
+    post_mcp call, oauth_headers(developer, scopes: 'view_issues view_project')
+    assert_response :forbidden
+    assert_includes response.headers['WWW-Authenticate'], 'scope="edit_own_issues"'
+
+    post_mcp call, oauth_headers(developer, scopes: 'view_issues view_project edit_own_issues')
+    assert_response :success
+    assert_not json_body.dig('result', 'isError')
+    assert_equal 'Own scoped edit', issue.reload.subject
+  end
+
+  # list_time_entries declares view_time_entries, so a token without the scope
+  # is challenged by the HTTP gate before the tool body runs.
+  def test_list_time_entries_challenges_for_view_time_entries
+    call = rpc('tools/call', { 'name' => 'list_time_entries',
+                               'arguments' => { 'project' => 'ecookbook' } })
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'view_project')
+    assert_response :forbidden
+    assert_includes response.headers['WWW-Authenticate'], 'scope="view_time_entries'
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'view_project view_time_entries')
+    assert_response :success
     assert_not json_body.dig('result', 'isError')
   end
 

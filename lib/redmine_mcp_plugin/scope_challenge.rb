@@ -24,6 +24,8 @@ module RedmineMcpPlugin
 
       admin: :write,
       add_issues: :write,
+      edit_issues: :write,
+      edit_own_issues: :write,
       add_issue_notes: :write,
       edit_own_issue_notes: :write,
       set_notes_private: :write,
@@ -36,7 +38,7 @@ module RedmineMcpPlugin
     # requests the useful next permissions in the same tier. Watcher and
     # time-entry scopes point back to their issue/project foundation, but an
     # ordinary issue challenge does not pull those satellites in. `add_issue_notes`,
-    # `set_notes_private`, `edit_own_issue_notes`, `edit_wiki_pages`,
+    # `edit_issues`, `set_notes_private`, `edit_own_issue_notes`, `edit_wiki_pages`,
     # `view_private_notes`, and `admin` deliberately have no outgoing correlation:
     # a step-up for one operation never pulls in private-note, note-editing, or
     # administrator authority. Private-note scopes are still part of initial_scopes,
@@ -58,8 +60,10 @@ module RedmineMcpPlugin
     # private note through add_issue_note), so they cannot be derived from
     # mcp_permission. They are requested up front with the write tools: private
     # notes are routine on a ticket, and the user's role still decides whether
-    # they can set one.
-    INITIAL_WRITE_EXTRAS = %i[set_notes_private].freeze
+    # they can set one. edit_own_issues stands in for edit_issues in
+    # update_issue; it is offered for selection but not ticked by default, so
+    # existing sign-ins keep requesting exactly what they did.
+    INITIAL_WRITE_EXTRAS = %i[set_notes_private edit_own_issues].freeze
 
     module_function
 

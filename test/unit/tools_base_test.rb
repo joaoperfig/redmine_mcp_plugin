@@ -72,6 +72,17 @@ class RedmineMcpPluginToolsBaseTest < ActiveSupport::TestCase
     def perform(_arguments) = { ok: true }
   end
 
+  class AlternativeProbe < RedmineMcpPlugin::Tools::Base
+    tool_name 'alternative_probe'
+    title 'Alternative permission probe'
+    description 'test'
+    permission :edit_issues
+    permission_alternatives edit_issues: %i[edit_own_issues]
+    input_schema({ 'type' => 'object', 'additionalProperties' => false })
+
+    def perform(_arguments) = { ok: true }
+  end
+
   class ErrorProbe < RedmineMcpPlugin::Tools::Base
     tool_name 'error_probe'
     title 'Error probe'
@@ -162,6 +173,36 @@ class RedmineMcpPluginToolsBaseTest < ActiveSupport::TestCase
 
   # The refusal message must not reveal which lock tripped: read-only and
   # missing-permission are indistinguishable to the caller.
+  # --- Permission alternatives ----------------------------------------------
+
+  def test_an_alternative_permission_satisfies_every_lock
+    user = FakeUser.new(allowed: true, allowed_permissions: %i[edit_own_issues])
+
+    assert AlternativeProbe.available_to?(user, oauth_scopes: nil)
+    assert AlternativeProbe.role_allows?(user, oauth_scopes: nil)
+    assert_not AlternativeProbe.call(server_context: { user: user }).to_h[:isError]
+  end
+
+  def test_a_tool_with_alternatives_still_refuses_without_any_of_them
+    user = FakeUser.new(allowed: true, allowed_permissions: %i[view_issues])
+
+    assert_not AlternativeProbe.available_to?(user, oauth_scopes: nil)
+    assert AlternativeProbe.call(server_context: { user: user }).to_h[:isError]
+  end
+
+  def test_challenge_names_the_permission_the_role_grants
+    own_only = FakeUser.new(allowed: true, allowed_permissions: %i[edit_own_issues])
+    both = FakeUser.new(allowed: true, allowed_permissions: %i[edit_issues edit_own_issues])
+    with_read_only_off do
+      assert_equal %i[edit_own_issues],
+                   AlternativeProbe.challenge_permissions(own_only, oauth_scopes: nil, permissions: %i[edit_issues])
+      assert_equal %i[edit_issues],
+                   AlternativeProbe.challenge_permissions(both, oauth_scopes: nil, permissions: %i[edit_issues])
+      assert_equal %i[view_issues],
+                   PermProbe.challenge_permissions(own_only, oauth_scopes: nil, permissions: %i[view_issues])
+    end
+  end
+
   def test_refusal_wording_is_uniform_across_locks
     read_only = WriteProbe.call(server_context: { user: FakeUser.new(allowed: true) }).to_h
     denied    = PermProbe.call(server_context: { user: FakeUser.new(allowed: false) }).to_h
@@ -246,7 +287,7 @@ class RedmineMcpPluginToolsBaseTest < ActiveSupport::TestCase
   def test_get_issue_runs_through_the_sdk_server
     server = build_server(User.find(1))
 
-    result = server.handle(tool_call('get_issue', 'id' => 1))[:result]
+    result = server.handle(tool_call('get_issue', 'issue_id' => 1))[:result]
 
     assert_not result[:isError]
     assert_equal 1, result[:structuredContent][:id]
@@ -270,7 +311,7 @@ class RedmineMcpPluginToolsBaseTest < ActiveSupport::TestCase
     issue.update_columns(is_private: true)
     server = build_server(User.find(7))
 
-    result = server.handle(tool_call('get_issue', 'id' => issue.id))[:result]
+    result = server.handle(tool_call('get_issue', 'issue_id' => issue.id))[:result]
 
     assert result[:isError]
     assert_match(/No visible issue/, result[:content].first[:text])

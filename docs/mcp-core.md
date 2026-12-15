@@ -29,7 +29,9 @@ unless the architecture and its HTTP/security ownership are intentionally
 changed. Keep `McpServer` and SDK-backed tools independent of HTTP. Add a tool by
 defining its metadata and implementation in a Zeitwerk-matching
 `Tools::Base < MCP::Tool` subclass, then adding that class explicitly to
-`Registry.all`; a file under `tools/` alone is not exposed.
+`Registry.built_in`; a file under `tools/` alone is not exposed. Other plugins
+add tools only through `Registry.register`, which must keep refusing anything
+that would make `ScopeChallenge` fail closed at request time.
 
 Keep scope-correlation policy and insufficient-scope header composition in
 [`ScopeChallenge`](../lib/redmine_mcp_plugin/scope_challenge.rb).

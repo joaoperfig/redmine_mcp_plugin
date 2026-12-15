@@ -1,7 +1,7 @@
 <%
   # Only description text is editable; see Tools::Base.to_h for why names,
   # types, required parameters, and bounds stay code-owned. Sections start
-  # collapsed, twenty-one tools being too long a page to scroll open.
+  # collapsed, the full tool list being too long a page to scroll open.
   settings = tab[:settings]
 %>
 
@@ -22,6 +22,9 @@
     <legend onclick="toggleFieldset(this);" class="icon icon-collapsed">
       <%= sprite_icon('angle-right', rtl: true) %>
       <%= tool.title %> <code><%= tool.name_value %></code>
+      <% if (source = RedmineMcpPlugin::Registry.source_of(tool)) %>
+        <em class="info">(<%= l('redmine_mcp_plugin.settings.registered_by', plugin: source) %>)</em>
+      <% end %>
       <% if edited %><em class="info">(<%= l('redmine_mcp_plugin.settings.edited') %>)</em><% end %>
     </legend>
     <div style="display: none;">

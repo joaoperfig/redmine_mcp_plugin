@@ -11,12 +11,15 @@ module RedmineMcpPlugin
       input_schema(
         'type' => 'object',
         'properties' => {
-          'id' => { 'type' => 'integer', 'description' => 'Issue id.' },
+          'issue_id' => { 'type' => 'integer', 'description' => 'Issue id. Required.' },
+          'id' => { 'type' => 'integer', 'description' => 'Deprecated alias for issue_id.' },
           'notes' => { 'type' => 'string', 'description' => 'The note text.' },
           'private' => { 'type' => 'boolean',
                          'description' => 'Mark the note private. Requires the set_notes_private permission.' }
         },
-        'required' => %w[id notes],
+        # issue_id is not listed as required so that callers still sending the
+        # old id argument keep working; #perform enforces one of the two.
+        'required' => %w[notes],
         'additionalProperties' => false
       )
 
@@ -33,8 +36,11 @@ module RedmineMcpPlugin
         # view_issues cannot write to an issue it could not read. view_issues
         # cannot join required_permissions instead, because a write-tier
         # challenge must not carry a read scope.
-        issue = Issue.visible(user).find_by(id: arguments['id'].to_i)
-        raise ToolError, "No visible issue with id #{arguments['id'].inspect}" unless issue&.visible?(user)
+        issue_id = arguments['issue_id'] || arguments['id']
+        raise ToolError, 'issue_id is required' if issue_id.nil?
+
+        issue = Issue.visible(user).find_by(id: issue_id.to_i)
+        raise ToolError, "No visible issue with id #{issue_id.inspect}" unless issue&.visible?(user)
 
         authorize!(:add_issue_notes, issue.project)
         raise ToolError, 'notes must not be empty' if arguments['notes'].to_s.strip.empty?

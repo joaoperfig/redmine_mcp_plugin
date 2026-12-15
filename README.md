@@ -152,33 +152,96 @@ discovered before scope elevation, but `tools/call` still enforces the current
 token scopes; tools denied by the user's role remain hidden. A tool is also
 hidden when the token lacks its scope and a new sign-in would not request it,
 because reconnecting could not make it usable. `list_issue_custom_fields`
-follows `add_issues` this way, so in read-only mode it is listed only for
-tokens that already hold `add_issues`.
+follows `add_issues`, `edit_issues` and `edit_own_issues` this way, so in
+read-only mode it is listed only for tokens that already hold one of them.
+`update_issue` follows `edit_issues`, or `edit_own_issues` for users whose role
+may edit only their own issues; tick the one your users need as a sign-in scope
+to offer the tool to OAuth clients.
 
 | Capability | Tools | Required Redmine permission |
 |---|---|---|
 | Identity | `whoami` | None |
 | Projects | `list_projects`, `get_project` | `view_project` |
-| Issues | `search_issues`, `get_issue` | `view_issues` |
+| Issues | `search_issues` (filters include text, optionally in notes, status, assignee, tracker, version, author, category, dates, and custom fields marked as filters), `get_issue` | `view_issues`; notes search skips private notes without `view_private_notes` |
 | Wiki pages | `list_wiki_pages`, `get_wiki_page` | `view_wiki_pages` |
-| Metadata | `list_enumerations` | None |
+| Metadata | `list_enumerations` (trackers and priorities), `list_statuses` (issue statuses, with whether each closes an issue) | None |
+| Versions | `list_versions` (a project's versions; optional `include_time_totals`) | `view_issues`; time totals also require `view_time_entries` |
 | Time entries | `list_time_entry_activities`, `list_time_entry_fields` | None; project-scoped results follow project visibility |
+| List time entries | `list_time_entries` (all visible projects, one project tree, or one issue) | `view_time_entries`; project and issue contexts also require it on the named project; results follow project and role time-entry visibility |
 | Users | `list_users` | Filtered by Redmine principal visibility |
-| Issue custom fields | `list_issue_custom_fields` | `view_issues`, plus `add_issues` on the project |
-| Create an issue | `create_issue` (optional `custom_fields`, by id or name; see `list_issue_custom_fields`) | `add_issues`; read-only mode must be disabled |
+| Groups | `get_group` (by name or id; optional `include_users`) | Filtered by Redmine group visibility |
+| Issue custom fields | `list_issue_custom_fields` (pass `project` for a new issue, or `issue_id` for the fields you can change on an existing one, optionally after a `tracker` or `status` change) | `view_issues`, plus `add_issues` on the project, or permission to edit the issue |
+| Create an issue | `create_issue` (fields listed below the table) | `add_issues`; read-only mode must be disabled |
+| Update an issue | `update_issue` (fields listed below the table; also `status`, which follows the workflow, and an optional `notes` entry, private with `private_notes`, saved in the same history entry) | `edit_issues`, or `edit_own_issues` on your own issues; notes need `add_issue_notes`, private notes `set_notes_private`; read-only mode must be disabled; for OAuth clients, `edit_issues` or `edit_own_issues` must be ticked as a sign-in scope (neither is by default) |
+| Create a version | `create_version` | `manage_versions`; `system` sharing requires administrator rights; read-only mode must be disabled |
+| Create or update a wiki page | `create_wiki_page` (replaces the whole text of an existing page) | `edit_wiki_pages`, plus `protect_wiki_pages` for a protected page; read-only mode must be disabled |
 | Add an issue note | `add_issue_note` | `add_issue_notes`; private notes also require `set_notes_private`; read-only mode must be disabled |
 | Edit own issue note | `edit_own_issue_note` | `edit_own_issue_notes`; changing the private flag also requires `set_notes_private`; for OAuth clients, `edit_own_issue_notes` must be ticked as a sign-in scope (it is not by default); read-only mode must be disabled |
-| Log time | `log_time` | `log_time` on the issue's project; supports time-entry custom fields; the entry is always attributed to the authenticated user; read-only mode must be disabled; for OAuth clients, `log_time` must be ticked as a sign-in scope (it is not by default) |
+| Log time | `log_time` | `log_time` on the issue's project or on a visible project directly; pass either `issue_id` or `project`; supports time-entry custom fields; the entry is always attributed to the authenticated user; read-only mode must be disabled; for OAuth clients, `log_time` must be ticked as a sign-in scope (it is not by default) |
+
+`create_issue` and `update_issue` take the same issue fields: `subject`,
+`description` (an empty string clears it), `tracker`, `priority`, `assigned_to`
+(a user or group id, a user login, or a group name when Redmine allows group
+assignment; an empty string or null unassigns), `start_date` and `due_date` (YYYY-MM-DD),
+`done_ratio`, `estimated_hours`, `category` and `fixed_version` (name or id),
+`parent_issue_id`, `is_private`, and `custom_fields` (by id or name; see
+`list_issue_custom_fields`). On update, omitting a field leaves it unchanged
+and null clears the dates, hours, category, version and parent. Redmine's own
+rules decide which fields the caller may set: role permissions such as
+`manage_subtasks` and `set_issues_private`, the workflow's read-only fields,
+and values derived from subtasks. A field the caller cannot set is refused with
+an error instead of being silently ignored.
 
 `list_time_entry_fields` resolves an issue or project and returns the required
 time-log fields plus the time-entry custom fields the caller can see, including
 each field's id, name, format, required flag, default and possible values. Pass
-those values to `log_time` as `custom_fields`, keyed by field id or name.
+those values to `log_time` as `custom_fields`, a list of `{id or name, value}`
+entries like the issue tools take (an object keyed by field id or name is still
+accepted for older clients). When `list_time_entry_fields` is given only a
+project, its `required_fields` omits `issue_id` unless Redmine itself makes that
+field mandatory for every time entry.
 
-Tool arguments are validated against their declared schemas. The paginated
-tools (`list_projects`, `search_issues`, `list_wiki_pages`, and `list_users`)
-support `limit` and `offset`, report pagination metadata, and cap each page at
-the configured maximum (100 by default, with an absolute maximum of 1000).
+`list_time_entries` lists visible time entries across all projects, or narrows
+to one project tree or issue. Omit `project` and `issue_id` for a global query;
+pass `project` to include its subprojects by default (`include_subprojects: false`
+for the exact project), or `issue_id` for one issue. Optional `user_id`,
+`activity_id`, and spent-on date filters narrow the results. `total_hours` is
+summed over the full filtered set, not just the returned page. Results follow
+Redmine's role-level time-entry visibility, and issue id/subject are omitted when
+the caller cannot read the issue. For a question such as hours spent by one
+person last week, resolve them with `list_users(name: "Sam")`, then call
+`list_time_entries` with the returned `user_id` and the spent-on dates, omitting
+`project` and `issue_id`.
+
+Tool arguments are validated against their declared schemas. Every tool that
+takes an issue names it `issue_id`; `get_issue` and `add_issue_note` still accept
+their older `id` argument so existing clients keep working. The paginated
+tools (`list_projects`, `search_issues`, `list_wiki_pages`, `list_users`, and
+`list_time_entries`) support `limit` and `offset`, report pagination metadata,
+and cap each page at the configured maximum (100 by default, with an absolute
+maximum of 1000).
+
+### Tools from other plugins
+
+Another Redmine plugin can expose its own tools on this endpoint instead of
+running a second MCP server. Each tool is a subclass of
+`RedmineMcpPlugin::Tools::Base`, so it passes through the same discovery,
+read-only, permission, and OAuth scope checks as the built-in tools. Register the
+classes from that plugin's `init.rb`:
+
+```ruby
+if Redmine::Plugin.installed?(:redmine_mcp_plugin)
+  RedmineMcpPlugin::Registry.register(MyPlugin::Tools::DoSomething, plugin: :my_plugin)
+end
+```
+
+Registration fails at boot when a class does not inherit `Tools::Base`, reuses a
+built-in tool name, or declares a permission this plugin has no OAuth scope tier
+for (or one in the wrong tier for a read or write tool). Registering the same
+tool name again replaces the earlier class. The settings page's Tools tab shows
+which plugin registered each external tool. A write tool's permission is offered
+as a sign-in scope like the built-in ones and is requested only once an
+administrator ticks it.
 
 ## Prompts
 

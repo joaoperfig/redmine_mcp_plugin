@@ -12,7 +12,7 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
            :groups_users, :issues, :issue_statuses, :trackers, :enumerations,
            :enabled_modules, :journals, :journal_details, :versions, :wikis,
            :wiki_pages, :wiki_contents, :custom_fields, :custom_fields_projects,
-           :custom_fields_trackers, :custom_values
+           :custom_fields_trackers, :custom_values, :issue_categories, :projects_trackers
 
   def setup
     Setting.plugin_redmine_mcp_plugin = RedmineMcpPlugin::Settings::DEFAULTS.merge('read_only' => '1')
@@ -110,7 +110,7 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
   # --- get_issue reshaped payload -------------------------------------------
 
   def test_get_issue_returns_typed_identities_and_closed_on_and_status_object
-    result = call_as(User.find(1), 'get_issue', 'id' => 1)[:result]
+    result = call_as(User.find(1), 'get_issue', 'issue_id' => 1)[:result]
 
     assert_not result[:isError]
     payload = result[:structuredContent]
@@ -121,7 +121,7 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
   end
 
   def test_get_issue_journal_actor_is_a_typed_identity
-    result = call_as(User.find(1), 'get_issue', 'id' => 1, 'include_journals' => true)[:result]
+    result = call_as(User.find(1), 'get_issue', 'issue_id' => 1, 'include_journals' => true)[:result]
 
     journals = result[:structuredContent][:journals]
     assert journals.present?, 'issue 1 has journals'
@@ -129,7 +129,7 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
   end
 
   def test_get_issue_includes_are_opt_in
-    without = call_as(User.find(1), 'get_issue', 'id' => 1)[:result][:structuredContent]
+    without = call_as(User.find(1), 'get_issue', 'issue_id' => 1)[:result][:structuredContent]
     assert_not without.key?(:relations)
     assert_not without.key?(:children)
     assert_not without.key?(:attachments)
@@ -137,13 +137,27 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
     # is not requested, so a caller knows whether paging it is worthwhile.
     assert without.key?(:attachments_count)
 
-    with = call_as(User.find(1), 'get_issue', 'id' => 1, 'include_relations' => true,
+    with = call_as(User.find(1), 'get_issue', 'issue_id' => 1, 'include_relations' => true,
                    'include_children' => true, 'include_attachments' => true)[:result][:structuredContent]
     assert with.key?(:relations)
     assert with.key?(:children)
     assert with.key?(:attachments)
     assert with[:attachments].key?(:total_count), 'the attachments include is a pagination envelope'
     assert with[:attachments].key?(:items)
+  end
+
+  def test_get_issue_still_accepts_the_old_id_argument
+    result = call_as(User.find(1), 'get_issue', 'id' => 1)[:result]
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    assert_equal 1, result[:structuredContent][:id]
+  end
+
+  def test_get_issue_needs_an_issue_id
+    result = call_as(User.find(1), 'get_issue')[:result]
+
+    assert result[:isError]
+    assert_match(/issue_id is required/, result[:content].first[:text])
   end
 
   # include_spent_hours requires view_time_entries; the override folds it into
@@ -164,6 +178,7 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
     assert_not_includes names, 'create_version'
     assert_not_includes names, 'create_wiki_page'
     assert_not_includes names, 'edit_own_issue_note'
+    assert_not_includes names, 'update_issue'
   end
 
   def test_create_wiki_page_advertises_idempotent_non_destructive_write
@@ -252,6 +267,83 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
     assert_equal 'overwritten', page.content.reload.text
   end
 
+  # The custom fields follow the caller's role, not whoever User.current is.
+  def test_get_issue_shows_custom_fields_by_the_callers_visibility
+    hidden = manager_only_issue_field
+    CustomValue.create!(customized: Issue.find(1), custom_field: hidden, value: 'secret')
+    User.current = nil
+
+    manager = call_as(User.find(2), 'get_issue', 'issue_id' => 1)[:result]
+    developer = call_as(User.find(3), 'get_issue', 'issue_id' => 1)[:result]
+
+    assert_includes manager[:structuredContent][:custom_fields].pluck(:id), hidden.id
+    assert_not_includes developer[:structuredContent][:custom_fields].pluck(:id), hidden.id
+  end
+
+  # --- search_issues filters ------------------------------------------------
+
+  def test_search_issues_status_id_searches_every_status
+    assert_equal [8, 11, 12], search_ids(User.find(2), 'project' => 'ecookbook', 'status_id' => 5).sort
+  end
+
+  def test_search_issues_filters_by_assignee_id
+    assert_equal [2, 3], search_ids(User.find(2), 'project' => 'ecookbook', 'assigned_to_id' => 3).sort
+  end
+
+  def test_search_issues_filters_by_custom_field_id_or_name
+    by_id = search_ids(User.find(2), 'status' => 'all', 'custom_fields' => [{ 'id' => 1, 'value' => 'MySQL' }])
+    by_name = search_ids(User.find(2), 'status' => 'all',
+                                       'custom_fields' => [{ 'name' => 'Database', 'value' => %w[MySQL Oracle] }])
+
+    assert_equal [3], by_id
+    assert_equal [3], by_name
+  end
+
+  def test_search_issues_matches_a_key_value_list_by_label
+    field = IssueCustomField.create!(name: 'Tier', field_format: 'enumeration', is_filter: true,
+                                     is_for_all: true, tracker_ids: [1])
+    gold = field.enumerations.create!(name: 'Gold', position: 1)
+    CustomValue.create!(customized: Issue.find(1), custom_field: field, value: gold.id.to_s)
+
+    assert_equal [1], search_ids(User.find(2), 'custom_fields' => [{ 'name' => 'Tier', 'value' => 'Gold' }])
+  end
+
+  def test_search_issues_refuses_a_field_that_is_not_a_filter
+    result = call_as(User.find(2), 'search_issues',
+                     'custom_fields' => [{ 'name' => 'Float field', 'value' => '2.1' }])[:result]
+
+    assert result[:isError]
+    assert_match(/No searchable custom field/, result[:content].first[:text])
+  end
+
+  def test_search_issues_hides_a_custom_field_the_caller_cannot_see
+    field = manager_only_issue_field
+    field.update!(is_filter: true)
+    CustomValue.create!(customized: Issue.find(1), custom_field: field, value: 'secret')
+    filter = { 'custom_fields' => [{ 'id' => field.id, 'value' => 'secret' }] }
+
+    assert_equal [1], search_ids(User.find(2), filter)
+    result = call_as(User.find(3), 'search_issues', filter)[:result]
+    assert result[:isError]
+    assert_match(/No searchable custom field/, result[:content].first[:text])
+  end
+
+  def test_search_issues_can_match_notes
+    without = search_ids(User.find(2), 'query' => 'Redmine links')
+    with = search_ids(User.find(2), 'query' => 'Redmine links', 'search_notes' => true)
+
+    assert_not_includes without, 1
+    assert_includes with, 1
+  end
+
+  def test_search_issues_skips_private_notes_the_caller_cannot_read
+    Journal.find(2).update_columns(private_notes: true)
+    filter = { 'query' => 'Redmine links', 'search_notes' => true }
+
+    assert_includes search_ids(User.find(2), filter), 1, 'the author still finds their own private note'
+    assert_not_includes search_ids(User.find(3), filter), 1
+  end
+
   # --- list_issue_custom_fields ---------------------------------------------
 
   def test_list_issue_custom_fields_is_listed_in_read_only_mode
@@ -322,6 +414,42 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
 
     assert result[:isError]
     assert_match(/permission/i, result[:content].first[:text])
+  end
+
+  def test_list_issue_custom_fields_describes_an_existing_issue
+    result = call_as(User.find(2), 'list_issue_custom_fields', 'issue_id' => 1)[:result]
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    payload = result[:structuredContent]
+    assert_equal 1, payload[:issue_id]
+    assert_equal 'Bug', payload[:tracker]
+    assert_includes payload[:custom_fields].pluck(:id), 1
+  end
+
+  def test_list_issue_custom_fields_for_an_issue_follows_the_target_tracker
+    result = call_as(User.find(2), 'list_issue_custom_fields',
+                     'issue_id' => 1, 'tracker' => 'Support request')[:result]
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    assert_equal 'Support request', result[:structuredContent][:tracker]
+    assert_not_includes result[:structuredContent][:custom_fields].pluck(:id), 1
+    assert_equal 'Bug', Issue.find(1).tracker.name, 'describing a tracker change must not save it'
+  end
+
+  def test_list_issue_custom_fields_for_an_issue_needs_edit_permission
+    Role.find(2).remove_permission!(:edit_issues)
+
+    result = call_as(User.find(3), 'list_issue_custom_fields', 'issue_id' => 1)[:result]
+
+    assert result[:isError]
+    assert_match(/permission/i, result[:content].first[:text])
+  end
+
+  def test_list_issue_custom_fields_needs_a_project_or_an_issue
+    result = call_as(User.find(2), 'list_issue_custom_fields')[:result]
+
+    assert result[:isError]
+    assert_match(/project.*issue_id/, result[:content].first[:text])
   end
 
   def test_list_issue_custom_fields_rejects_unknown_tracker
@@ -406,6 +534,31 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
     end
   end
 
+  def test_create_issue_sets_planning_fields
+    result = create_issue_as(User.find(2), extra: { 'start_date' => '2026-03-02', 'due_date' => '2026-03-20',
+                                                    'estimated_hours' => 4, 'category' => 'Printing',
+                                                    'fixed_version' => 3, 'is_private' => true })
+
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    issue = Issue.find(result[:structuredContent][:id])
+    assert_equal Date.new(2026, 3, 2), issue.start_date
+    assert_equal Date.new(2026, 3, 20), issue.due_date
+    assert_equal 4.0, issue.estimated_hours
+    assert_equal 'Printing', issue.category.name
+    assert_equal 3, issue.fixed_version_id
+    assert issue.is_private?
+    assert_equal 'Printing', result[:structuredContent][:category]
+  end
+
+  def test_create_issue_refuses_an_unknown_category
+    assert_no_difference 'Issue.count' do
+      result = create_issue_as(User.find(2), extra: { 'category' => 'Nope' })
+
+      assert result[:isError]
+      assert_match(/no issue category/, result[:content].first[:text])
+    end
+  end
+
   def test_create_issue_without_custom_fields_still_works
     result = create_issue_as(User.find(2))
 
@@ -414,13 +567,15 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
 
   private
 
-  def create_issue_as(user, custom_fields: nil)
-    arguments = { 'project' => 'ecookbook', 'tracker' => 'Bug', 'subject' => 'MCP custom fields' }
+  def create_issue_as(user, custom_fields: nil, extra: {})
+    arguments = { 'project' => 'ecookbook', 'tracker' => 'Bug', 'subject' => 'MCP custom fields' }.merge(extra)
     arguments['custom_fields'] = custom_fields if custom_fields
     # McpController sets User.current after authenticating; Issue#safe_attributes=
     # reads it, so the tool needs it set the same way here.
     User.current = user
-    with_read_only_off { call_as(user, 'create_issue', arguments)[:result] }
+    with_settings(notified_events: []) do
+      with_read_only_off { call_as(user, 'create_issue', arguments)[:result] }
+    end
   ensure
     User.current = nil
   end
@@ -456,6 +611,12 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
     build_server(user).handle(
       { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: name, arguments: arguments } }
     )
+  end
+
+  def search_ids(user, arguments)
+    result = call_as(user, 'search_issues', arguments)[:result]
+    assert_not result[:isError], result[:content]&.first&.dig(:text)
+    result[:structuredContent][:issues].pluck(:id)
   end
 
   def tools_list(server)
