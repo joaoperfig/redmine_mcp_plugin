@@ -36,9 +36,10 @@ module RedmineMcpPlugin
       'tracker' => { 'type' => 'string', 'description' => 'Tracker name. Must be available to you in the project.' },
       'priority' => { 'type' => 'string', 'description' => 'Priority name.' },
       'assigned_to' => { 'type' => %w[string integer null],
-                         'description' => 'Who to assign the issue to: a user or group id, a user login, or a ' \
-                                          'group name. Groups need group assignment enabled in Redmine. An ' \
-                                          'empty string or null unassigns.' },
+                         'description' => 'Who to assign the issue to: a user or group id, a user login, a ' \
+                                          'user display name, or a group name. Groups need group assignment ' \
+                                          'enabled in Redmine. An empty string or null unassigns. Use ' \
+                                          'list_assignable_principals to discover valid assignees.' },
       'start_date' => { 'type' => %w[string null], 'description' => 'Start date as YYYY-MM-DD; null clears it.' },
       'due_date' => { 'type' => %w[string null], 'description' => 'Due date as YYYY-MM-DD; null clears it.' },
       'done_ratio' => { 'type' => 'integer', 'minimum' => 0, 'maximum' => 100,
@@ -122,6 +123,23 @@ module RedmineMcpPlugin
         }
       end
 
+      # Resolves a user or group reference to a principal id, returning '' for
+      # unassignment and nil when nothing matches. +candidates+ is the authority
+      # set: Issue#assignable_users for assignment, Principal.visible for
+      # read-side filtering. Ambiguous display-name matches are refused rather
+      # than guessed, since picking one silently could assign work to the wrong
+      # person or group.
+      def principal_id(reference, candidates)
+        return '' if reference.nil? || reference.to_s.strip.empty?
+
+        matches = matching_principals(reference, candidates)
+        return matches.first.id if matches.size == 1
+        return nil if matches.empty?
+
+        details = matches.map { |principal| describe_principal(principal) }.join('; ')
+        raise ToolError, "#{reference.inspect} matches several principals; pass the id instead: #{details}"
+      end
+
       private
 
       # Always runs, even without a tracker argument: on a new issue,
@@ -187,21 +205,55 @@ module RedmineMcpPlugin
       # assignable members for the issue's tracker, groups when group
       # assignment is enabled, the author, and the current assignee.
       def assignee_id(issue, reference)
-        return '' if reference.nil? || reference.to_s.strip.empty?
+        id = principal_id(reference, issue.assignable_users)
+        return id unless id.nil?
 
-        candidates = issue.assignable_users
-        assignee = if reference.is_a?(Integer)
-                     candidates.detect { |principal| principal.id == reference }
-                   else
-                     name = reference.to_s
-                     candidates.detect { |principal| principal.is_a?(User) && principal.login == name } ||
-                       candidates.detect { |principal| principal.is_a?(Group) && principal.name == name }
-                   end
-        if assignee.nil?
-          raise ToolError, "#{reference.inspect} is not an assignable user or group on #{issue.project.identifier}"
+        if group_assignment_disabled?(issue, reference)
+          raise ToolError,
+                "Group assignment is disabled in Redmine; enable it to assign #{reference.inspect} " \
+                "on #{issue.project.identifier}"
         end
 
-        assignee.id
+        raise ToolError, "#{reference.inspect} is not an assignable user or group on #{issue.project.identifier}"
+      end
+
+      # Collects every candidate matching an id, user login, or displayed name
+      # (a group's name is its displayed name). Matching is case-insensitive and
+      # ignores surrounding whitespace. A numeric string is tried as an id only
+      # when no login or name matched, so a login such as "1234" still works.
+      def matching_principals(reference, candidates)
+        candidates = candidates.to_a
+        return candidates.select { |principal| principal.id == reference } if reference.is_a?(Integer)
+
+        raw = reference.to_s.strip
+        matches = candidates.select do |principal|
+          (principal.is_a?(User) && principal.login.to_s.casecmp?(raw)) ||
+            principal.name.to_s.casecmp?(raw)
+        end
+        return matches if matches.any? || !raw.match?(/\A\d+\z/)
+
+        candidates.select { |principal| principal.id == raw.to_i }
+      end
+
+      def describe_principal(principal)
+        description = "#{principal.name} (#{principal.is_a?(Group) ? 'Group' : 'User'}, id #{principal.id}"
+        description += ", login #{principal.login}" if principal.is_a?(User)
+        "#{description})"
+      end
+
+      # Group assignment is a site-wide setting, not a per-project one. Only
+      # name the cause when the reference really resolves to a project member
+      # group, so an ordinary typo keeps the generic not-assignable message.
+      def group_assignment_disabled?(issue, reference)
+        return false if Setting.issue_group_assignment?
+
+        # Project#members is users only, so read the raw memberships to see
+        # group principals too.
+        groups = issue.project.memberships.filter_map do |member|
+          principal = member.principal
+          principal if principal.is_a?(Group)
+        end
+        matching_principals(reference, groups).any?
       end
 
       def date(value, field)

@@ -162,13 +162,14 @@ to offer the tool to OAuth clients.
 |---|---|---|
 | Identity | `whoami` | None |
 | Projects | `list_projects`, `get_project` | `view_project` |
-| Issues | `search_issues` (filters include text, optionally in notes, status, assignee, tracker, version, author, category, dates, and custom fields marked as filters), `get_issue` | `view_issues`; notes search skips private notes without `view_private_notes` |
+| Issues | `search_issues` (filters include text, optionally in notes, status, assignee by id, login, display name or group name, tracker, version, author, category, dates, and custom fields marked as filters), `get_issue` | `view_issues`; notes search skips private notes without `view_private_notes` |
 | Wiki pages | `list_wiki_pages`, `get_wiki_page` | `view_wiki_pages` |
 | Metadata | `list_enumerations` (trackers and priorities), `list_statuses` (issue statuses, with whether each closes an issue) | None |
 | Versions | `list_versions` (a project's versions; optional `include_time_totals`) | `view_issues`; time totals also require `view_time_entries` |
 | Time entries | `list_time_entry_activities`, `list_time_entry_fields` | None; project-scoped results follow project visibility |
 | List time entries | `list_time_entries` (all visible projects, one project tree, or one issue) | `view_time_entries`; project and issue contexts also require it on the named project; results follow project and role time-entry visibility |
 | Users | `list_users` | Filtered by Redmine principal visibility |
+| Assignable principals | `list_assignable_principals` (the users and groups issues in a project can be assigned to, optionally for one tracker) | `view_issues` |
 | Groups | `get_group` (by name or id; optional `include_users`) | Filtered by Redmine group visibility |
 | Issue custom fields | `list_issue_custom_fields` (pass `project` for a new issue, or `issue_id` for the fields you can change on an existing one, optionally after a `tracker` or `status` change) | `view_issues`, plus `add_issues` on the project, or permission to edit the issue |
 | Create an issue | `create_issue` (fields listed below the table) | `add_issues`; read-only mode must be disabled |
@@ -181,12 +182,16 @@ to offer the tool to OAuth clients.
 
 `create_issue` and `update_issue` take the same issue fields: `subject`,
 `description` (an empty string clears it), `tracker`, `priority`, `assigned_to`
-(a user or group id, a user login, or a group name when Redmine allows group
-assignment; an empty string or null unassigns), `start_date` and `due_date` (YYYY-MM-DD),
-`done_ratio`, `estimated_hours`, `category` and `fixed_version` (name or id),
-`parent_issue_id`, `is_private`, and `custom_fields` (by id or name; see
-`list_issue_custom_fields`). On update, omitting a field leaves it unchanged
-and null clears the dates, hours, category, version and parent. Redmine's own
+(a user or group id, a user login, a user display name, or a group name when
+Redmine allows group assignment; an empty string or null unassigns),
+`start_date` and `due_date` (YYYY-MM-DD), `done_ratio`, `estimated_hours`,
+`category` and `fixed_version` (name or id), `parent_issue_id`, `is_private`,
+and `custom_fields` (by id or name; see `list_issue_custom_fields`). On update,
+omitting a field leaves it unchanged and null clears the dates, hours, category,
+version and parent. When a display name matches more than one assignable
+principal, the call is refused and lists the candidates; pass the id to choose
+one. Use `list_assignable_principals` to discover the users and groups a project
+(and optionally a tracker) allows, including each user's login. Redmine's own
 rules decide which fields the caller may set: role permissions such as
 `manage_subtasks` and `set_issues_private`, the workflow's read-only fields,
 and values derived from subtasks. A field the caller cannot set is refused with
@@ -216,10 +221,10 @@ person last week, resolve them with `list_users(name: "Sam")`, then call
 Tool arguments are validated against their declared schemas. Every tool that
 takes an issue names it `issue_id`; `get_issue` and `add_issue_note` still accept
 their older `id` argument so existing clients keep working. The paginated
-tools (`list_projects`, `search_issues`, `list_wiki_pages`, `list_users`, and
-`list_time_entries`) support `limit` and `offset`, report pagination metadata,
-and cap each page at the configured maximum (100 by default, with an absolute
-maximum of 1000).
+tools (`list_projects`, `search_issues`, `list_wiki_pages`, `list_users`,
+`list_assignable_principals`, and `list_time_entries`) support `limit` and `offset`,
+report pagination metadata, and cap each page at the configured maximum (100 by
+default, with an absolute maximum of 1000).
 
 ### Tools from other plugins
 

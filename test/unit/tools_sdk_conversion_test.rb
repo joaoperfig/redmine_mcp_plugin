@@ -31,11 +31,11 @@ class RedmineMcpPluginToolsSdkConversionTest < ActiveSupport::TestCase
     end
   end
 
-  # Expected to be twenty-three (16 read + 7 write); a tool silently dropped from
+  # Expected to be twenty-four (17 read + 7 write); a tool silently dropped from
   # or added to the registry would be a security-relevant regression, so the
   # count is pinned.
-  def test_registry_exposes_all_twenty_three_tools
-    assert_equal 23, ALL_TOOLS.size
+  def test_registry_exposes_all_twenty_four_tools
+    assert_equal 24, ALL_TOOLS.size
     assert_equal 7, ALL_TOOLS.count(&:write?)
   end
 

@@ -218,7 +218,7 @@ class RedmineMcpPluginUpdateIssueTest < ActiveSupport::TestCase
       result = update_issue_as(@user, Issue.find(1), 'assigned_to' => 'A Team')
 
       assert result[:isError]
-      assert_match(/not an assignable user or group/, result[:content].first[:text])
+      assert_match(/Group assignment is disabled/, result[:content].first[:text])
     end
   end
 

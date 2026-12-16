@@ -24,6 +24,9 @@ module RedmineMcpPlugin
           'assigned_to_me' => { 'type' => 'boolean', 'description' => 'Only issues assigned to the authenticated user.' },
           'assigned_to_id' => { 'type' => 'integer',
                                 'description' => 'Only issues assigned to this user or group id (see list_users).' },
+          'assigned_to' => { 'type' => %w[string integer],
+                             'description' => 'Only issues assigned to this user or group: an id, a user ' \
+                                              'login, a user display name, or a group name.' },
           'custom_fields' => {
             'type' => 'array',
             'description' => 'Only issues whose custom field matches, each naming the field by id or name. ' \
@@ -99,6 +102,14 @@ module RedmineMcpPlugin
 
         scope = scope.where(assigned_to_id: user.id) if arguments['assigned_to_me']
         scope = scope.where(assigned_to_id: arguments['assigned_to_id'].to_i) if arguments['assigned_to_id'].present?
+        if (reference = arguments['assigned_to'].presence)
+          # Filter read-side, so issues stay findable after a principal stops
+          # being assignable; only visibility gates the lookup.
+          id = IssueFields.principal_id(reference, Principal.visible(user).where(type: %w[User Group]))
+          raise ToolError, "#{reference.inspect} is not a visible user or group" if id.nil?
+
+          scope = scope.where(assigned_to_id: id)
+        end
         Array(arguments['custom_fields']).each { |entry| scope = custom_field_match(scope, entry) }
         scope = scope.where(fixed_version_id: arguments['fixed_version_id'].to_i) if arguments['fixed_version_id'].present?
         scope = scope.where(author_id: arguments['author_id'].to_i) if arguments['author_id'].present?
