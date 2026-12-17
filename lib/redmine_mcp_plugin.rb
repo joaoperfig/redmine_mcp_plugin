@@ -3,7 +3,7 @@
 # Defines plugin-wide constants. Zeitwerk loads the remaining files, so each
 # must define the constant implied by its path; do not add manual requires here.
 module RedmineMcpPlugin
-  VERSION = '0.1.0'
+  VERSION = '1.0.0'
 
   # Transport revisions accepted by the controller, newest first. Older
   # revisions remain for compatibility with shipped clients.
