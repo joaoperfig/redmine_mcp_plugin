@@ -7,6 +7,10 @@ RedmineApp::Application.routes.draw do
   get    'mcp' => 'mcp#stream'
   delete 'mcp' => 'mcp#terminate'
 
+  # Target of the single-use URLs request_attachment_upload issues. The token
+  # in the path is the credential, so this route takes no MCP authentication.
+  post 'mcp/uploads/:token' => 'mcp_uploads#create', as: :mcp_upload
+
   # Stored prompt records are edited from the plugin settings page, whose single
   # form submits each row's Save/Delete button here. POST is used for update and
   # delete so those buttons work without a nested form or a _method field that
