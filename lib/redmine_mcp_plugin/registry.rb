@@ -34,7 +34,10 @@ module RedmineMcpPlugin
           Tools::AddIssueNote,
           Tools::LogTime,
           Tools::CreateVersion,
-          Tools::CreateWikiPage
+          Tools::CreateWikiPage,
+          Tools::RequestAttachmentUpload,
+          Tools::AddIssueAttachment,
+          Tools::AddWikiPageAttachment
         ]
       end
 

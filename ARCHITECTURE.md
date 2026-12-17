@@ -49,6 +49,8 @@ The boxes inside `redmine_mcp_plugin` correspond to code owned here:
   and optional dynamic-registration routes into the Rails router.
 - [`McpController`](app/controllers/mcp_controller.rb) is the HTTP and security
   boundary for `/mcp`.
+- [`McpUploadsController`](app/controllers/mcp_uploads_controller.rb) receives
+  files on the single-use URLs of `request_attachment_upload`.
 - [`Authenticator`](lib/redmine_mcp_plugin/authenticator.rb),
   [`McpServer`](lib/redmine_mcp_plugin/mcp_server.rb),
   [`Registry`](lib/redmine_mcp_plugin/registry.rb), and
@@ -297,7 +299,8 @@ These invariants span components and must remain true when any layer changes.
 
 The controller rejects a disabled endpoint and a disallowed `Origin` before it
 resolves credentials. It authenticates before protocol parsing and dispatch, so no
-MCP method executes anonymously. Within `Authenticator`, only enabled modes are
+MCP method executes anonymously. The upload route is not an MCP method and is
+covered by its own invariant below. Within `Authenticator`, only enabled modes are
 attempted, in declared priority order. If a mode recognizes an explicit credential
 and rejects it, authentication fails rather than trying a lower-priority mode.
 `User.current` is set only from a successful result.
@@ -407,6 +410,42 @@ emitted only after authorization has already permitted disclosure. Active format
 (HTML, SVG) are never returned as interpretable text. The controller's OAuth
 step-up for this read challenges the request-level `:view_issues` scope only, so
 it never depends on, or reveals, a specific attachment.
+
+### An upload URL grants one pending upload and nothing else
+
+A model cannot write a binary file out as a tool argument, so files arrive on a
+second route. [`request_attachment_upload`](lib/redmine_mcp_plugin/tools/request_attachment_upload.rb)
+issues a URL holding a Redmine `Token` of the action `mcp_upload`
+([`Uploads`](lib/redmine_mcp_plugin/uploads.rb)), and the client posts the file to
+[`McpUploadsController`](app/controllers/mcp_uploads_controller.rb) as multipart
+form data. This is the one plugin route that executes without MCP authentication:
+the client's HTTP tool has no access to the MCP connection's credential, so the
+token in the path is the credential. What it grants is kept correspondingly small.
+
+- The route rejects a disabled or read-only endpoint first, also for a URL issued
+  earlier. It then deletes the token before deciding anything else, so a URL
+  admits one request whatever its outcome, of two concurrent requests only the one
+  whose delete removed the row continues, and a URL that reaches a log by being
+  requested is already spent. Tokens expire after 15 minutes and a user holds at
+  most 20.
+- Unknown, expired, and used tokens, a user who is no longer active, and a user
+  whose role no longer maps to core's `attachments#upload` permission all get the
+  same 404.
+- A successful request creates one `Attachment` without a container, authored by
+  the token's user and validated by core (size limit, extension lists). That is
+  what core's own `POST /uploads` gives the same user. The route attaches
+  nothing and reads nothing.
+- Attaching is a tool call through `McpController` and its three locks.
+  `add_issue_attachment` and `add_wiki_page_attachment` re-check record
+  visibility and the project permission with `User#allowed_to?`, so OAuth scopes
+  narrow them, where core's `Issue#attachments_addable?` would read roles only.
+  `Uploads.pending!` accepts only a pending attachment authored by the caller;
+  core's `Attachment.find_by_token` alone would accept anyone's.
+
+The upload request carries no OAuth token, so scopes cannot narrow it. That is
+acceptable only because the pending attachment has no effect until a scoped tool
+call attaches it. A new consumer of pending uploads must keep both properties:
+authorize the attaching itself, and take the upload through `Uploads.pending!`.
 
 ### Discovery hides tools denied by policy
 

@@ -178,6 +178,7 @@ to offer the tool to OAuth clients.
 | Create or update a wiki page | `create_wiki_page` (replaces the whole text of an existing page) | `edit_wiki_pages`, plus `protect_wiki_pages` for a protected page; read-only mode must be disabled |
 | Add an issue note | `add_issue_note` | `add_issue_notes`; private notes also require `set_notes_private`; read-only mode must be disabled |
 | Log time | `log_time` | `log_time` on the issue's project or on a visible project directly; pass either `issue_id` or `project`; supports time-entry custom fields; the entry is always attributed to the authenticated user; read-only mode must be disabled; for OAuth clients, `log_time` must be ticked as a sign-in scope (it is not by default) |
+| Attach a file | `request_attachment_upload` (a single-use upload URL), then `add_issue_attachment` or `add_wiki_page_attachment`; see [Uploading files](#uploading-files) | To attach to an issue: `add_issue_notes`, `edit_issues`, or `edit_own_issues` on your own issues. To attach to a wiki page: `edit_wiki_pages`, plus `protect_wiki_pages` for a protected page. Any one of them offers `request_attachment_upload`; read-only mode must be disabled |
 
 `create_issue` and `update_issue` take the same issue fields: `subject`,
 `description` (an empty string clears it), `tracker`, `priority`, `assigned_to`
@@ -323,6 +324,32 @@ OAuth tokens need the scope for the attachment's container, such as
 Files on documents, project files, news and forum messages need scopes a
 sign-in does not request, so OAuth clients cannot read them yet; API-key
 clients can, as the user's roles allow.
+
+### Uploading files
+
+A model writes every tool argument out as text, so it cannot sensibly send a
+screenshot or a PDF as base64. Files therefore reach Redmine over plain HTTP,
+and the model only passes a short token along:
+
+1. `request_attachment_upload` returns a single-use `upload_url`.
+2. The client posts the file to that URL as the multipart form field `file`,
+   for example `curl -F 'file=@report.pdf' '<upload_url>'`. The JSON response
+   contains an `upload_token`.
+3. `add_issue_attachment` or `add_wiki_page_attachment` attaches the upload,
+   optionally with a `description`.
+
+This needs a client that can make HTTP requests on its own, such as a coding
+agent with a shell. Any file type works; Redmine's attachment settings (maximum
+size, allowed and denied extensions) apply as they do in the web interface.
+
+The upload URL is the only credential of the upload request, so treat it like a
+password until it is used. It takes exactly one request, expires after 15
+minutes, and stops working when the endpoint is disabled or read-only. All it
+can do is store one pending file in the name of the user who asked for it;
+attaching that file is a normal tool call with the user's permissions and the
+token's OAuth scopes, and only the same user can attach it. A user holds at
+most 20 unused URLs. Uploads that are never attached stay pending like those of
+an abandoned web form, and `bin/rails redmine:attachments:prune` removes them.
 
 ## Resources (issue attachments)
 
