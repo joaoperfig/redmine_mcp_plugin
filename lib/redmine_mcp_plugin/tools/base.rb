@@ -309,16 +309,16 @@ module RedmineMcpPlugin
 
       # Applies the administrator's ceiling and clamps to one in case a tool's
       # schema omits its minimum, preventing invalid limits from reaching Rails.
-      def limit_for(arguments)
-        requested = arguments['limit'].presence&.to_i
+      def limit_for(arguments, key = 'limit')
+        requested = arguments[key].presence&.to_i
         return Settings.max_results if requested.nil?
 
         [[requested, 1].max, Settings.max_results].min
       end
 
       # Clamps to zero when a tool's schema omits the offset minimum.
-      def offset_for(arguments)
-        [arguments['offset'].presence&.to_i || 0, 0].max
+      def offset_for(arguments, key = 'offset')
+        [arguments[key].presence&.to_i || 0, 0].max
       end
 
       # Uses one pagination envelope so capped result sets remain reachable.
@@ -329,6 +329,35 @@ module RedmineMcpPlugin
           offset: offset,
           has_more: offset + rows.size < total,
           key => rows
+        }
+      end
+
+      # One pagination envelope of attachment metadata, so a record with many
+      # attachments cannot dump an unbounded list into the model's context. The
+      # attachments-specific offset/limit keep this page independent of any other
+      # include, and the limit is clamped by the administrator's result cap. The
+      # offset is clamped before slicing so a huge one cannot overflow Array#slice.
+      def attachments_page(container, arguments)
+        visible = container.attachments.select { |attachment| attachment.visible?(user) }
+        offset  = offset_for(arguments, 'attachments_offset')
+        page    = visible.slice([offset, visible.size].min, limit_for(arguments, 'attachments_limit'))
+        rows    = page.map { |attachment| attachment_metadata(attachment) }
+        paged(total: visible.size, offset: offset, key: :items, rows: rows)
+      end
+
+      # Metadata only; get_attachment returns the content. The human_download_url
+      # is a credential-free manual fallback for a user already signed in to
+      # Redmine, not a client-fetchable MCP resource.
+      def attachment_metadata(attachment)
+        {
+          id: attachment.id,
+          filename: attachment.filename,
+          filesize: attachment.filesize,
+          content_type: attachment.content_type.presence,
+          description: attachment.description.presence,
+          author: identity(attachment.author),
+          created_on: iso(attachment.created_on),
+          human_download_url: Resources.download_url(attachment)
         }
       end
 
