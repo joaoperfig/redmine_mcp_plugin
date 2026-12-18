@@ -177,6 +177,7 @@ class RedmineMcpPluginToolInventoryTest < ActiveSupport::TestCase
 
     assert_not_includes names, 'create_version'
     assert_not_includes names, 'create_wiki_page'
+    assert_not_includes names, 'edit_own_issue_note'
     assert_not_includes names, 'update_issue'
   end
 

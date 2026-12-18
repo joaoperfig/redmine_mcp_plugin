@@ -27,6 +27,7 @@ module RedmineMcpPlugin
       edit_issues: :write,
       edit_own_issues: :write,
       add_issue_notes: :write,
+      edit_own_issue_notes: :write,
       set_notes_private: :write,
       manage_versions: :write,
       edit_wiki_pages: :write,
@@ -37,13 +38,13 @@ module RedmineMcpPlugin
     # requests the useful next permissions in the same tier. Watcher and
     # time-entry scopes point back to their issue/project foundation, but an
     # ordinary issue challenge does not pull those satellites in. `add_issue_notes`,
-    # `edit_issues`, `set_notes_private`, `edit_wiki_pages`, `view_private_notes`,
-    # and `admin` deliberately have no outgoing correlation: a step-up for one
-    # operation never pulls in issue field editing, private-note, or administrator
-    # authority. Private-note scopes are still part of initial_scopes, so ordinary
-    # clients never need that step-up. A correlated grant the user's role cannot
-    # exercise is inert, since effective authority is the intersection of role
-    # permissions and token scopes.
+    # `edit_issues`, `set_notes_private`, `edit_own_issue_notes`, `edit_wiki_pages`,
+    # `view_private_notes`, and `admin` deliberately have no outgoing correlation:
+    # a step-up for one operation never pulls in private-note, note-editing, or
+    # administrator authority. Private-note scopes are still part of initial_scopes,
+    # so ordinary clients never need that step-up. A correlated grant the user's
+    # role cannot exercise is inert, since effective authority is the intersection
+    # of role permissions and token scopes.
     CORRELATED_SCOPES = {
       view_project: %i[view_issues view_wiki_pages].freeze,
       view_issues: %i[view_project].freeze,

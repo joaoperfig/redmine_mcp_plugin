@@ -27,11 +27,13 @@ module RedmineMcpPlugin
           Tools::ListStatuses,
           Tools::ListVersions,
           Tools::ListUsers,
+          Tools::ListAssignablePrincipals,
           Tools::GetGroup,
           Tools::ListIssueCustomFields,
           Tools::CreateIssue,
           Tools::UpdateIssue,
           Tools::AddIssueNote,
+          Tools::EditOwnIssueNote,
           Tools::LogTime,
           Tools::CreateVersion,
           Tools::CreateWikiPage

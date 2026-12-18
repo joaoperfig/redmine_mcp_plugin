@@ -431,6 +431,24 @@ class McpControllerTest < Redmine::ControllerTest
     assert_match(/permission/i, json_body['result']['content'].first['text'])
   end
 
+  def test_own_note_edit_challenge_includes_private_scope_when_toggling
+    enable_mcp('read_only' => '0',
+               'sign_in_write_scopes' => %w[edit_own_issue_notes set_notes_private])
+    Role.find(1).add_permission!(:edit_own_issue_notes, :set_notes_private)
+    oauth = oauth_headers(User.find(2), scopes: 'edit_own_issue_notes')
+
+    post_mcp rpc('tools/call', { 'name' => 'edit_own_issue_note',
+                                 'arguments' => { 'journal_id' => 2, 'notes' => 'x', 'private' => true } }), oauth
+
+    assert_response :forbidden
+    assert_equal(
+      'Bearer error="insufficient_scope", scope="edit_own_issue_notes set_notes_private", ' \
+      'resource_metadata="http://test.host/.well-known/oauth-protected-resource/mcp", ' \
+      'error_description="The access token lacks the scope required for this operation"',
+      response.headers['WWW-Authenticate']
+    )
+  end
+
   def test_oauth_administrator_without_a_grantable_role_is_challenged_for_admin
     enable_mcp('read_only' => '0')
     administrator = User.find(4)
