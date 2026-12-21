@@ -29,6 +29,7 @@ module RedmineMcpPlugin
       add_issue_notes: :write,
       set_notes_private: :write,
       manage_versions: :write,
+      manage_subtasks: :write,
       edit_wiki_pages: :write,
       log_time: :write
     }.freeze
@@ -56,13 +57,15 @@ module RedmineMcpPlugin
     }.freeze
 
     # Write permissions some write tools need only for certain arguments (a
-    # private note through add_issue_note), so they cannot be derived from
-    # mcp_permission. They are requested up front with the write tools: private
-    # notes are routine on a ticket, and the user's role still decides whether
-    # they can set one. edit_own_issues stands in for edit_issues in
-    # update_issue; it is offered for selection but not ticked by default, so
-    # existing sign-ins keep requesting exactly what they did.
-    INITIAL_WRITE_EXTRAS = %i[set_notes_private edit_own_issues].freeze
+    # private note through add_issue_note, a parent through create_issue and
+    # update_issue), so they cannot be derived from mcp_permission. They are
+    # requested up front with the write tools: private notes are routine on a
+    # ticket, and the user's role still decides whether they can set one.
+    # edit_own_issues stands in for edit_issues in update_issue. edit_own_issues
+    # and manage_subtasks are offered for selection but not ticked by default,
+    # so existing sign-ins keep requesting exactly what they did, and an OAuth
+    # application that does not allow them keeps working.
+    INITIAL_WRITE_EXTRAS = %i[set_notes_private edit_own_issues manage_subtasks].freeze
 
     module_function
 

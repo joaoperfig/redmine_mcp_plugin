@@ -321,6 +321,98 @@ class McpControllerTest < Redmine::ControllerTest
     )
   end
 
+  # Core sets or removes a parent only with manage_subtasks, so a parent
+  # argument is challenged before the edit runs, together with edit_issues.
+  def test_issue_update_with_a_parent_challenges_for_manage_subtasks
+    enable_mcp('read_only' => '0', 'sign_in_write_scopes' => %w[edit_issues manage_subtasks])
+    issue = Issue.find(1)
+    call = rpc('tools/call', { 'name' => 'update_issue',
+                               'arguments' => { 'issue_id' => issue.id, 'parent_issue_id' => 2 } })
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'view_issues edit_issues')
+
+    assert_response :forbidden
+    assert_equal(
+      'Bearer error="insufficient_scope", scope="edit_issues manage_subtasks", ' \
+      'resource_metadata="http://test.host/.well-known/oauth-protected-resource/mcp", ' \
+      'error_description="The access token lacks the scope required for this operation"',
+      response.headers['WWW-Authenticate']
+    )
+    assert_nil issue.reload.parent_id
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'view_issues edit_issues manage_subtasks')
+    assert_not json_body.dig('result', 'isError'), json_body.dig('result', 'content', 0, 'text')
+    assert_equal 2, issue.reload.parent_id
+  end
+
+  # Removing a parent needs the same permission as setting one.
+  def test_issue_update_removing_a_parent_challenges_for_manage_subtasks
+    enable_mcp('read_only' => '0', 'sign_in_write_scopes' => %w[edit_issues manage_subtasks])
+    issue = Issue.find(1)
+    issue.update!(parent_issue_id: 2)
+    call = rpc('tools/call', { 'name' => 'update_issue',
+                               'arguments' => { 'issue_id' => issue.id, 'parent_issue_id' => nil } })
+
+    post_mcp call, oauth_headers(User.find(2), scopes: 'view_issues edit_issues')
+
+    assert_response :forbidden
+    assert_match(/scope="edit_issues manage_subtasks"/, response.headers['WWW-Authenticate'])
+    assert_equal 2, issue.reload.parent_id
+  end
+
+  # manage_subtasks is offered but not ticked by default: until an
+  # administrator ticks it, signing in again would not request it, so a parent
+  # change is a plain forbidden with nothing for the client to union.
+  def test_issue_update_with_a_parent_is_not_challenged_unless_manage_subtasks_is_ticked
+    enable_mcp('read_only' => '0', 'sign_in_write_scopes' => %w[edit_issues])
+    issue = Issue.find(1)
+
+    post_mcp rpc('tools/call', { 'name' => 'update_issue',
+                                 'arguments' => { 'issue_id' => issue.id, 'parent_issue_id' => 2 } }),
+             oauth_headers(User.find(2), scopes: 'view_issues edit_issues')
+
+    assert_response :forbidden
+    assert_nil response.headers['WWW-Authenticate']
+    assert_nil issue.reload.parent_id
+  end
+
+  # A broader token cannot overcome roles without manage_subtasks, so a parent
+  # change is refused without a scope hint, like any other role denial. The
+  # gate checks roles across projects; a role that lacks it only on the issue's
+  # project is refused by the tool body instead.
+  def test_issue_update_with_a_parent_is_forbidden_when_no_role_grants_manage_subtasks
+    enable_mcp('read_only' => '0', 'sign_in_write_scopes' => %w[edit_issues manage_subtasks])
+    Role.find_each { |role| role.remove_permission!(:manage_subtasks) }
+    issue = Issue.find(1)
+
+    post_mcp rpc('tools/call', { 'name' => 'update_issue',
+                                 'arguments' => { 'issue_id' => issue.id, 'parent_issue_id' => 2 } }),
+             oauth_headers(User.find(2), scopes: 'view_issues edit_issues manage_subtasks')
+
+    assert_response :forbidden
+    assert_nil response.headers['WWW-Authenticate']
+    assert_nil issue.reload.parent_id
+  end
+
+  def test_issue_creation_with_a_parent_challenges_for_manage_subtasks
+    enable_mcp('read_only' => '0', 'sign_in_write_scopes' => %w[add_issues manage_subtasks])
+    call = rpc('tools/call', { 'name' => 'create_issue',
+                               'arguments' => { 'project' => 'ecookbook', 'subject' => 'MCP subtask',
+                                                'parent_issue_id' => 2 } })
+
+    assert_no_difference -> { Issue.count } do
+      post_mcp call, oauth_headers(User.find(2), scopes: 'view_project view_issues add_issues')
+    end
+    assert_response :forbidden
+    assert_match(/scope="add_issues manage_subtasks"/, response.headers['WWW-Authenticate'])
+
+    with_settings(notified_events: []) do
+      post_mcp call, oauth_headers(User.find(2), scopes: 'view_project view_issues add_issues manage_subtasks')
+    end
+    assert_not json_body.dig('result', 'isError'), json_body.dig('result', 'content', 0, 'text')
+    assert_equal 2, Issue.find_by(subject: 'MCP subtask').parent_id
+  end
+
   # An upgrade that registers log_time must not change what clients request at
   # sign-in: OAuth applications configured for the old set would refuse every
   # sign-in with invalid_scope. Until an administrator ticks log_time, tokens

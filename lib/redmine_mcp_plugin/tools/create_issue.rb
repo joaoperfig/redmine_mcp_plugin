@@ -19,6 +19,12 @@ module RedmineMcpPlugin
         'additionalProperties' => false
       )
 
+      # A parent needs manage_subtasks on top of add_issues, so the HTTP gate
+      # can challenge for it before the issue is created.
+      def self.required_permissions(arguments = {})
+        super + IssueFields.required_permissions(arguments)
+      end
+
       private
 
       def perform(arguments)

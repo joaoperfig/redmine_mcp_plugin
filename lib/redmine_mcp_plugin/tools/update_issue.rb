@@ -33,13 +33,14 @@ module RedmineMcpPlugin
         'additionalProperties' => false
       )
 
-      # A note needs its own permissions on top of editing, so the HTTP gate
-      # can challenge for the whole operation before the body runs.
+      # A note and a parent need their own permissions on top of editing, so
+      # the HTTP gate can challenge for the whole operation before the body
+      # runs.
       def self.required_permissions(arguments = {})
         permissions = super
         permissions += %i[add_issue_notes] if arguments['notes'].to_s.strip.present?
         permissions += %i[set_notes_private] if arguments['private_notes'] == true
-        permissions
+        permissions + IssueFields.required_permissions(arguments)
       end
 
       private
