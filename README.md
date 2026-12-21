@@ -156,7 +156,10 @@ follows `add_issues`, `edit_issues` and `edit_own_issues` this way, so in
 read-only mode it is listed only for tokens that already hold one of them.
 `update_issue` follows `edit_issues`, or `edit_own_issues` for users whose role
 may edit only their own issues; tick the one your users need as a sign-in scope
-to offer the tool to OAuth clients.
+to offer the tool to OAuth clients. Setting or removing a parent with
+`parent_issue_id` in `create_issue` or `update_issue` also needs
+`manage_subtasks`: tick it as a sign-in scope, and allow it in the OAuth
+application, for OAuth clients to make subtasks.
 
 | Capability | Tools | Required Redmine permission |
 |---|---|---|

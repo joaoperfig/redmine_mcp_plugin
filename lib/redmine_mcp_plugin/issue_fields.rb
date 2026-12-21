@@ -68,6 +68,14 @@ module RedmineMcpPlugin
     }.freeze
 
     class << self
+      # Permissions the fields in +arguments+ need on top of the tool's own.
+      # Core's safe_attributes= sets a parent, or removes one, only with
+      # manage_subtasks, and a token without that scope narrows it away, so the
+      # HTTP gate must be able to challenge for it before the tool runs.
+      def required_permissions(arguments)
+        arguments.key?('parent_issue_id') ? %i[manage_subtasks] : []
+      end
+
       # Applies every given argument in core's order: tracker, then status,
       # since the settable fields and the workflow depend on both, then the
       # other fields, then custom fields.

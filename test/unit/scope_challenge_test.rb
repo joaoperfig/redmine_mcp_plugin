@@ -135,6 +135,19 @@ class RedmineMcpPluginScopeChallengeTest < ActiveSupport::TestCase
     end
   end
 
+  # manage_subtasks is needed only for a parent argument, so it is an extra an
+  # administrator may tick, never requested until then.
+  def test_manage_subtasks_is_offered_but_requested_only_when_ticked
+    with_mcp_settings('read_only' => '0') do
+      assert_includes Challenge.offered_write_scopes, :manage_subtasks
+      assert_not_includes Challenge.initial_scopes, 'manage_subtasks'
+    end
+    with_mcp_settings('read_only' => '0', 'sign_in_write_scopes' => %w[edit_issues manage_subtasks]) do
+      assert_equal RedmineMcpPlugin::OAUTH_BOOTSTRAP_SCOPES + %w[edit_issues manage_subtasks],
+                   Challenge.initial_scopes
+    end
+  end
+
   def test_initial_scopes_add_selected_write_scopes_in_registry_order
     with_mcp_settings('read_only' => '0', 'sign_in_write_scopes' => %w[set_notes_private log_time add_issues]) do
       assert_equal RedmineMcpPlugin::OAUTH_BOOTSTRAP_SCOPES + %w[add_issues log_time set_notes_private],

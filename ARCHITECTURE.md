@@ -348,7 +348,9 @@ the challenged scopes with its current grant, re-authorize, and retry. Not every
 client does, so with read-only mode off the initial challenge and
 protected-resource metadata already include the write scopes an administrator
 selected (`Settings.sign_in_write_scopes`, offered from the write tools' scopes,
-`set_notes_private` and `edit_own_issues`); only `admin` relies on step-up.
+`set_notes_private`, `edit_own_issues` and `manage_subtasks`); only `admin` relies
+on step-up. `create_issue` and `update_issue` require `manage_subtasks` only for a
+`parent_issue_id` argument, because core sets or removes a parent only with it.
 `view_private_notes` is a bootstrap read scope in both modes.
 
 A tool may declare `permission_alternatives`, such as `update_issue`, where
