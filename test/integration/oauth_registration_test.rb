@@ -84,11 +84,20 @@ class OauthRegistrationTest < Redmine::IntegrationTest
     assert_not_equal 201, response.status
   end
 
-  def test_confidential_registration_is_refused
-    assert_no_difference 'Doorkeeper::Application.count' do
-      register public_client_body.merge(token_endpoint_auth_method: 'client_secret_basic')
+  def test_confidential_registration_succeeds_and_creates_confidential_application
+    assert_difference 'Doorkeeper::Application.count', 1 do
+      register public_client_body('https://chatgpt.com/connector_platform_oauth_redirect')
+        .merge(token_endpoint_auth_method: 'client_secret_basic')
     end
-    assert_not_equal 201, response.status
+    assert_response :created
+
+    body = JSON.parse(response.body)
+    assert body['client_id'].present?, 'response should carry a client_id'
+    assert body['client_secret'].present?, 'response should carry a client_secret'
+
+    app = Doorkeeper::Application.find_by(uid: body['client_id'])
+    assert_not_nil app
+    assert app.confidential, 'a registered confidential client must be marked confidential'
   end
 
   def test_non_loopback_http_redirect_is_refused
