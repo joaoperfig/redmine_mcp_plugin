@@ -75,10 +75,13 @@ class RedmineMcpPluginDcrPolicyTest < ActiveSupport::TestCase
     assert_not DCR.redirect_uris_acceptable?(ActionController::Parameters.new({}))
   end
 
-  def test_permitted_requires_gate_public_client_and_good_redirects
+  def test_permitted_requires_gate_allowed_auth_method_and_good_redirects
     with_settings_hash(all_on) do
       assert DCR.permitted?(params)
-      assert_not DCR.permitted?(params('token_endpoint_auth_method' => 'client_secret_basic'))
+      assert DCR.permitted?(params('token_endpoint_auth_method' => 'client_secret_basic'))
+      assert DCR.permitted?(params('token_endpoint_auth_method' => 'client_secret_post'))
+      assert DCR.permitted?(ActionController::Parameters.new(redirect_uris: ['https://a.example/cb']))
+      assert_not DCR.permitted?(params('token_endpoint_auth_method' => 'private_key_jwt'))
       assert_not DCR.permitted?(params(redirect_uris: ['http://evil.example/cb']))
     end
   end

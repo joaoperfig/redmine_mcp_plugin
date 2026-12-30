@@ -6,6 +6,7 @@ module RedmineMcpPlugin
   module DynamicClientRegistration
     LOOPBACK_HOSTS = %w[localhost 127.0.0.1 ::1].freeze
     PUBLIC_CLIENT_AUTH_METHOD = 'none'
+    ALLOWED_TOKEN_ENDPOINT_AUTH_METHODS = %w[none client_secret_basic client_secret_post].freeze
 
     class << self
       def available?
@@ -54,11 +55,18 @@ module RedmineMcpPlugin
       end
 
       def permitted?(params)
-        gate_open? && public_client?(params) && redirect_uris_acceptable?(params)
+        gate_open? && allowed_auth_method?(params) && redirect_uris_acceptable?(params)
       end
 
       def gate_open?
         Settings.enabled? && Settings.oauth2_auth? && Settings.dcr_enabled?
+      end
+
+      # Allow both public ('none') and confidential ('client_secret_basic', 'client_secret_post')
+      # clients; an omitted method defaults to 'client_secret_basic' per RFC 7591.
+      def allowed_auth_method?(params)
+        method = params[:token_endpoint_auth_method].to_s
+        method.blank? || ALLOWED_TOKEN_ENDPOINT_AUTH_METHODS.include?(method)
       end
 
       # Public clients only; an omitted method defaults to confidential per RFC 7591.

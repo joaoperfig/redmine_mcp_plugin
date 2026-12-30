@@ -34,7 +34,7 @@ class McpMetadataController < ApplicationController
       scopes_supported: supported_scopes,
       response_types_supported: %w[code],
       grant_types_supported: %w[authorization_code refresh_token],
-      token_endpoint_auth_methods_supported: %w[client_secret_basic client_secret_post],
+      token_endpoint_auth_methods_supported: %w[client_secret_basic client_secret_post none],
       service_documentation: 'https://www.redmine.org/projects/redmine/wiki/Rest_api#OAuth2'
     }
     if RedmineMcpPlugin::Settings.dcr_enabled?
